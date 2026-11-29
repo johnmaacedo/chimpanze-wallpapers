@@ -7,6 +7,7 @@ import { Btn, Segmented, SwitchRow, Toggle } from '../components/controls';
 import { DepthImageControls } from '../components/DepthImage';
 import { TransitionPreview } from '../components/TransitionPreview';
 import { MusicBar } from '../components/Music';
+import { SafeModePanel } from '../components/SafeMode';
 
 const PRESETS = [
   { s: 30, l: '30s' }, { s: 60, l: '1 min' }, { s: 300, l: '5 min' }, { s: 900, l: '15 min' }, { s: 1800, l: '30 min' }, { s: 3600, l: '1 h' }, { s: 10800, l: '3 h' }, { s: 86400, l: '1 dia' },
@@ -84,14 +85,17 @@ function MonitorPanel({ id, toastErr }: { id: string; toastErr: (m: string) => v
   useEffect(() => {
     let alive = true;
     if (!cfg.folder) { setItems([]); return; }
-    api.invoke<MediaItem[]>('media:list', cfg.folder, { includeSubfolders: cfg.includeSubfolders }).then((xs) => alive && setItems(xs)).catch(() => {});
-    return () => { alive = false; };
+    const load = () => api.invoke<MediaItem[]>('media:list', cfg.folder, { includeSubfolders: cfg.includeSubfolders }).then((xs) => alive && setItems(xs)).catch(() => {});
+    load();
+    // Modo seguro: the list shrinks as the background check finds hidden pictures.
+    const off = api.on('safe-refresh', load);
+    return () => { alive = false; off(); };
   }, [cfg.folder, cfg.includeSubfolders, mediaVersion]);
 
   // Two stills for the live transition preview.
   useEffect(() => {
     let alive = true;
-    const stills = items.filter((i) => i.type === 'image');
+    const stills = items.filter((i) => i.type === 'image' && i.safe !== 'pending');
     const a = current && stills.find((s) => s.path === current) ? current : stills[0]?.path;
     const b = stills.find((s) => s.path !== a)?.path || a;
     Promise.all([a ? thumbUrl(a) : null, b ? thumbUrl(b) : null]).then(([ua, ub]) => alive && setPreviewPics([ua, ub]));
@@ -219,6 +223,7 @@ function MonitorPanel({ id, toastErr }: { id: string; toastErr: (m: string) => v
       </div>
 
       <div className="stack">
+        <SafeModePanel />
         <div className={`panel depth-panel ${parOn ? 'live' : ''}`}>
           <div className="depth-head">
             <div>

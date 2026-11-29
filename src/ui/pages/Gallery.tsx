@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { FolderOpen, Images, Search, Sparkles, Box, Eye, X, Play, Pin, WandSparkles, Expand, Eraser, FolderSearch, CheckSquare, Scissors, FolderPlus, ImagePlus, Trash2, FolderInput, MonitorUp, ChevronLeft, Folder, Upload } from 'lucide-react';
+import { FolderOpen, Images, Search, Sparkles, Box, Eye, X, Play, Pin, WandSparkles, Expand, Eraser, FolderSearch, CheckSquare, Scissors, FolderPlus, ImagePlus, Trash2, FolderInput, MonitorUp, ChevronLeft, Folder, Upload, ShieldCheck, ShieldOff, ShieldQuestion } from 'lucide-react';
 import { api, useStore, folderName, type MediaItem } from '../api';
 import { Tile } from '../components/Tile';
 import { Lightbox } from '../components/Lightbox';
@@ -38,6 +38,9 @@ export function GalleryPage({ onEdit }: { onEdit: (p: string, tool?: string) => 
   const [confirmTrash, setConfirmTrash] = useState<string[] | null>(null);
   const [newFolder, setNewFolder] = useState<string | null>(null);
   const [dropping, setDropping] = useState(false);
+  /** Modo seguro: pictures it hides can be revealed (blurred) here, to correct the detector. */
+  const [showHidden, setShowHidden] = useState(false);
+  const safeOn = !!state?.config.global.safeMode && !!state?.safe?.installed;
   const saved: string[] = ((state?.config.global as any)?.folders || []) as string[];
   useEffect(() => {
     let alive = true;
@@ -88,13 +91,25 @@ export function GalleryPage({ onEdit }: { onEdit: (p: string, tool?: string) => 
     if (!folder) return;
     let alive = true;
     setItems(null);
-    api.invoke<MediaItem[]>('media:list', folder, {}).then((xs) => alive && setItems(xs)).catch(() => alive && setItems([]));
+    api.invoke<MediaItem[]>('media:list', folder, { keepHidden: true }).then((xs) => alive && setItems(xs)).catch(() => alive && setItems([]));
     return () => { alive = false; };
   }, [folder, mediaVersion]);
+  // The safe mode's background check answered more pictures: refresh quietly (no skeletons).
+  useEffect(() => {
+    if (!folder) return;
+    return api.on('safe-refresh', () => { api.invoke<MediaItem[]>('media:list', folder, { keepHidden: true }).then(setItems).catch(() => {}); });
+  }, [folder]);
+  useEffect(() => { if (!safeOn) setShowHidden(false); }, [safeOn]);
+  const hiddenCount = useMemo(() => (items || []).filter((i) => i.safe === 'hidden').length, [items]);
+  const setSafe = async (files: string[], mode: 'show' | 'hide' | null) => {
+    await api.invoke('image:safe:set', files, mode);
+    toast({ kind: 'ok', title: mode === 'show' ? 'Sempre mostrar' : mode === 'hide' ? 'Sempre esconder' : 'O detector decide', message: `${files.length} imagem(ns) no modo seguro.` });
+  };
 
   const shown = useMemo(() => (items || []).filter((i) =>
+    (showHidden || i.safe !== 'hidden') &&
     (filter === 'all' || (filter === 'image' && i.type === 'image') || (filter === 'anim' && i.type !== 'image') || (filter === 'nok' && i.type === 'image' && !i.upscaled) || (filter === 'ed' && !!i.edited)) &&
-    (!q || i.name.toLowerCase().includes(q.toLowerCase()))), [items, filter, q]);
+    (!q || i.name.toLowerCase().includes(q.toLowerCase()))), [items, filter, q, showHidden]);
 
   const toggle = (i: number, shift: boolean) => setSel((s) => {
     const n = new Set(s);
@@ -212,7 +227,13 @@ export function GalleryPage({ onEdit }: { onEdit: (p: string, tool?: string) => 
           ))}
         </div>
       )}
-      <div className="muted small" style={{ marginTop: 14 }}>{items ? `${shown.length} de ${items.length} arquivos` : 'Carregando…'}{items && !sel.size ? ' · Ctrl+clique seleciona várias, botão direito abre as ações' : ''}</div>
+      {safeOn && hiddenCount > 0 && (
+        <div className="row small muted" style={{ marginTop: 14, gap: 8 }}>
+          <ShieldCheck size={14} /> {hiddenCount} escondida(s) pelo modo seguro.
+          <Btn className="sm ghost" onClick={() => setShowHidden((v) => !v)}>{showHidden ? 'Esconder de novo' : 'Ver borradas (para corrigir)'}</Btn>
+        </div>
+      )}
+      <div className="muted small" style={{ marginTop: 14 }}>{items ? `${shown.length} de ${items.length - (showHidden ? 0 : hiddenCount)} arquivos` : 'Carregando…'}{items && !sel.size ? ' · Ctrl+clique seleciona várias, botão direito abre as ações' : ''}</div>
 
       <AnimatePresence>
         {sel.size > 0 && (
@@ -266,6 +287,14 @@ export function GalleryPage({ onEdit }: { onEdit: (p: string, tool?: string) => 
           )}
           <i />
           <button onClick={() => toggle(menu.index, false)}><CheckSquare size={13} /> {sel.has(menu.item.path) ? 'Tirar da seleção' : 'Selecionar'}</button>
+          {safeOn && (() => {
+            const own = state.config.images?.[menu.item.path.toLowerCase()]?.safe;
+            return <>
+              {own !== 'show' && <button onClick={() => setSafe([menu.item.path], 'show')}><ShieldOff size={13} /> Modo seguro: sempre mostrar</button>}
+              {own !== 'hide' && <button onClick={() => setSafe([menu.item.path], 'hide')}><ShieldCheck size={13} /> Modo seguro: sempre esconder</button>}
+              {own && <button onClick={() => setSafe([menu.item.path], null)}><ShieldQuestion size={13} /> Modo seguro: o detector decide</button>}
+            </>;
+          })()}
           <button onClick={() => api.invoke('shell:reveal', menu.item.path)}><FolderSearch size={13} /> Mostrar no Explorer</button>
           <button onClick={() => moveTo([menu.item.path], '?')}><FolderInput size={13} /> Mover para outra pasta…</button>
           <button className="danger" onClick={() => { setSel(new Set([menu.item.path])); setConfirmTrash([menu.item.path]); }}><Trash2 size={13} /> Excluir (Lixeira)</button>

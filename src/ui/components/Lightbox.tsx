@@ -48,7 +48,7 @@ export function Lightbox({ items, index, onClose, onIndex, onEdit, startCut }: {
     <motion.div className="scrim" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}>
       <motion.div className="lightbox" initial={{ scale: 0.94, y: 20, opacity: 0 }} animate={{ scale: 1, y: 0, opacity: 1 }} exit={{ scale: 0.96, opacity: 0 }}
         transition={{ type: 'spring', stiffness: 320, damping: 30 }} onClick={(e) => e.stopPropagation()}>
-        <div className="view">
+        <div className={`view ${item.safe === 'pending' || item.safe === 'hidden' ? 'safe-pending' : ''}`}>
           {cutView && item.type === 'image' ? (
             <CutPreview file={item.path} image={item.edited || item.upscaled || item.path} />
           ) : compare && item.upscaled ? (

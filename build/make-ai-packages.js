@@ -14,6 +14,7 @@ const out = path.join(root, 'release', 'ai');
 fs.mkdirSync(out, { recursive: true });
 const sizes = {};
 for (const [id, c] of Object.entries(LIST)) {
+  if (!c.asset) continue; // loose files downloaded from their own page (e.g. the safe mode model)
   const entries = [...c.models.map((m) => `models/${m}`), ...c.bins.map((b) => `bin/${b}`)];
   for (const e of entries) if (!fs.existsSync(path.join(res, e))) throw new Error(`Falta ${e} em resources/ (copie da instalação).`);
   const zip = path.join(out, c.asset);

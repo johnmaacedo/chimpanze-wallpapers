@@ -56,7 +56,7 @@ Optional features and what they need:
 The installer shows these requirements and lets you choose which packages to download. Anything you skip can be downloaded later in **Settings → AI features**. Internet is only needed to download these packages and for the music.
 
 ### Install
-1. Download `Chimpanze-Wallpapers-Setup-1.7.0.exe` from **[Releases](../../releases/latest)**.
+1. Download `Chimpanze-Wallpapers-Setup-1.8.0.exe` from **[Releases](../../releases/latest)**.
 2. Run it, tick the features you want and finish. Step by step guide (Portuguese): [docs/INSTALACAO.md](docs/INSTALACAO.md).
 
 ---
@@ -98,7 +98,7 @@ Recursos opcionais e o que cada um precisa:
 O instalador mostra esses requisitos e deixa você escolher quais pacotes baixar. O que você desmarcar pode ser baixado depois em **Ajustes → Recursos de IA**. A internet só é usada para baixar esses pacotes e para a música.
 
 ### Instalar
-1. Baixe o `Chimpanze-Wallpapers-Setup-1.7.0.exe` na página **[Releases](../../releases/latest)**.
+1. Baixe o `Chimpanze-Wallpapers-Setup-1.8.0.exe` na página **[Releases](../../releases/latest)**.
 2. Rode, marque os recursos que quiser e conclua. Guia passo a passo: [docs/INSTALACAO.md](docs/INSTALACAO.md). Como usar cada página: [docs/USO.md](docs/USO.md).
 
 ---
