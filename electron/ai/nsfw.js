@@ -1,5 +1,5 @@
 'use strict';
-// "Modo seguro": finds wallpapers with explicit nudity so they can be left out of the lists
+// "Modo seguro": finds sexualized wallpapers and wallpapers with explicit nudity so they can be left out of the lists
 // and of the rotation. Each picture is checked once (in a utility process that closes when
 // idle) and the answer is kept in a small JSON cache, keyed by the file's path, size and
 // date: lists and the rotation only read that cache, so they stay instant.
@@ -9,19 +9,24 @@ const { EventEmitter } = require('events');
 const { app, utilityProcess } = require('electron');
 const log = require('../log');
 
-const MODEL = 'nsfw-vit-base-int8.onnx';
-const VERSION = 1; // bump when the model or the recipe changes (old answers are dropped)
+const MODEL = 'nsfw-freepik-eva02-int8.onnx';
+const VERSION = 2; // bump when the model or the recipe changes (old answers are dropped)
 const IDLE_MS = 30000;
 const MAX_CACHE = 60000; // answers kept (a few bytes each)
-/** Sensitivity → how sure the model must be before a picture is hidden. */
-const LEVELS = { strict: 0.5, normal: 0.75, relaxed: 0.9 };
+/**
+ * The two levels of the safe mode, on the model's grades [neutral, low, medium, high]:
+ *  suggestive: hidden unless the picture is mostly neutral (sexualized, suggestive and explicit go);
+ *  explicit:   hidden only when it is mostly explicit nudity.
+ */
+const LEVELS = ['suggestive', 'explicit'];
+const CUT = 0.5;
 
 const modelPath = () => require('../models').modelPath(MODEL);
 const exists = () => fs.existsSync(modelPath());
 const cacheFile = () => path.join(app.getPath('userData'), 'nsfw-cache.json');
 
 const events = new EventEmitter();
-let cache = null; // key -> score (0..1), or -1 when the picture could not be read
+let cache = null; // key -> [neutral, high] (0..1), or -1 when the picture could not be read
 let dirty = false;
 let saveTimer = null;
 
@@ -31,7 +36,7 @@ function load() {
   try {
     const raw = JSON.parse(fs.readFileSync(cacheFile(), 'utf8'));
     if (raw && raw.v === VERSION && raw.items && typeof raw.items === 'object') {
-      for (const [k, v] of Object.entries(raw.items)) if (typeof v === 'number') cache.set(k, v);
+      for (const [k, v] of Object.entries(raw.items)) if (v === -1 || (Array.isArray(v) && v.length === 2)) cache.set(k, v);
     }
   } catch (_) { /* nothing cached yet */ }
   return cache;
@@ -150,8 +155,9 @@ async function pump() {
       let score;
       try {
         const r = await runInWorker(e.file);
-        score = Math.round(r.score * 1000) / 1000;
-        if (score >= 0.5) log.info('modo seguro:', path.basename(e.file), `nudez ${Math.round(score * 100)}%`, `${r.ms} ms`);
+        const p = r.probs.map((x) => Math.round(x * 1000) / 1000);
+        score = [p[0], p[3]];
+        if (p[0] < CUT) log.info('modo seguro:', path.basename(e.file), `neutro ${p[0]} leve ${p[1]} médio ${p[2]} alto ${p[3]}`, `${r.ms} ms`);
       } catch (err) {
         if (!exists()) { score = undefined; } else {
           score = -1;
@@ -164,7 +170,7 @@ async function pump() {
       if (!queue.length) { scan.total = 0; scan.done = 0; } // background check finished
       for (const w of e.waiters) w(score);
       events.emit('scored', { file: e.file, score });
-      if (++sinceRefresh >= 24 || !queue.length) { sinceRefresh = 0; events.emit('progress', status()); }
+      if (++sinceRefresh >= 12 || !queue.length) { sinceRefresh = 0; events.emit('progress', status()); }
     }
   } finally {
     busy = false;
@@ -196,8 +202,8 @@ function status() {
 }
 
 /**
- * What the safe mode does with a picture, given the settings and the user's own choice for it:
- * 'ok' (shown), 'hidden' (explicit), 'pending' (not checked yet).
+ * What the safe mode does with a picture at a level ('suggestive' | 'explicit'), given the user's own choice for it:
+ * 'ok' (shown), 'hidden', 'pending' (not checked yet: the lists leave it out too).
  * override: 'show' | 'hide' from config.images[..].safe.
  */
 function verdict(file, level, override) {
@@ -205,8 +211,9 @@ function verdict(file, level, override) {
   if (override === 'show' || !checkable(file)) return 'ok';
   const s = cached(file);
   if (s === undefined) return exists() ? 'pending' : 'ok';
-  if (s < 0) return 'ok';
-  return s >= (LEVELS[level] || LEVELS.normal) ? 'hidden' : 'ok';
+  if (s === -1) return 'ok';
+  const [neutral, high] = s;
+  return (level === 'explicit' ? high >= CUT : neutral < CUT) ? 'hidden' : 'ok';
 }
 
 module.exports = { MODEL, LEVELS, exists, cached, score, scanFiles, verdict, status, checkable, release, saveNow, events };

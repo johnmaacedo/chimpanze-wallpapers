@@ -35,12 +35,12 @@ const LIST = {
     bins: [],
   },
   safe: {
-    label: 'Modo seguro (detector de nudez)',
-    desc: 'Esconde das listas e da troca automática os wallpapers com nudez explícita. Roda no seu PC, sem enviar nada.',
-    // Straight from the model's page (AdamCodd/vit-base-nsfw-detector, Apache-2.0), not a zip.
-    files: [{ name: 'nsfw-vit-base-int8.onnx', url: 'https://huggingface.co/AdamCodd/vit-base-nsfw-detector/resolve/main/onnx/model_quantized.onnx' }],
-    size: 88 * 1048576,
-    models: ['nsfw-vit-base-int8.onnx'],
+    label: 'Modo seguro (detector de conteúdo adulto)',
+    desc: 'Esconde das listas e da troca automática os wallpapers sexualizados ou com nudez explícita. Roda no seu PC, sem enviar nada.',
+    // Straight from the model's page (Freepik/nsfw_image_detector, MIT, ONNX int8 export), not a zip.
+    files: [{ name: 'nsfw-freepik-eva02-int8.onnx', url: 'https://huggingface.co/sitatech/freepik_nsfw_detector_onnx/resolve/main/onnx/model_quantized.onnx' }],
+    size: 90543085,
+    models: ['nsfw-freepik-eva02-int8.onnx'],
     bins: [],
   },
 };

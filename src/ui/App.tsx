@@ -297,7 +297,7 @@ function SafeButton({ size }: { size: number }) {
   if (!state) return null;
   const on = !!state.config.global.safeMode && !!state.safe?.installed;
   const key = safeShortcut(state.config.global);
-  const title = (on ? 'Modo seguro ligado: wallpapers com nudez explícita escondidos. Clique para desligar' : 'Ligar o modo seguro (esconde wallpapers com nudez explícita)') + (key ? ` (${key})` : '');
+  const title = (on ? 'Modo seguro ligado: wallpapers sexualizados ou com nudez escondidos. Clique para desligar' : 'Ligar o modo seguro (esconde wallpapers sexualizados ou com nudez)') + (key ? ` (${key})` : '');
   return (
     <button className={`tb-btn ${on ? 'on safe-on' : ''}`} title={title} aria-pressed={on} onClick={() => api.invoke('safe:toggle').catch(() => {})}>
       {on ? <ShieldCheck size={size} /> : <ShieldOff size={size} />}

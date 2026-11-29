@@ -34,7 +34,7 @@ function defaultGlobal() {
     parallaxMouse: true,
     // Modo seguro: wallpapers with explicit nudity are left out of the lists and the rotation.
     safeMode: false,
-    safeModeLevel: 'normal', // strict | normal | relaxed (how sure the detector must be)
+    safeModeLevel: 'suggestive', // suggestive (sexualized + nudity) | explicit (only explicit nudity)
     chatgpt: { autoType: true, autoSend: true, newChat: true },
     easing: 'easeInOutCubic',
     preferUpscaled: true,
@@ -109,6 +109,8 @@ class ConfigStore {
     data.global = deepMerge(defaultGlobal(), data.global || {});
     // Settings of removed features (video AI) are dropped.
     for (const k of ['animatedFolder', 'comfy', 'ollama']) delete data.global[k];
+    // 1.8.1: the safe mode has two levels (the old strict/normal/relaxed become "suggestive").
+    if (!['suggestive', 'explicit'].includes(data.global.safeModeLevel)) data.global.safeModeLevel = 'suggestive';
     // 1.5.1: the parallax becomes a default feature (switched on once for everyone).
     if (!data.global.parallaxV151) {
       data.global.parallax = true;

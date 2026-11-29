@@ -20,7 +20,7 @@
   - **Ver o recorte na imagem** (Galeria): mostra o personagem em destaque, o fundo escurecido e o contorno do recorte em laranja, para julgar cada tentativa.
 - **Troca automática:** intervalo (de 30 s a 1 dia, ou personalizado), ordem aleatória ou em sequência, subpastas.
 - **Enquadramento:** Preencher, Ajustar (fundo desfocado), Esticar ou Centralizar; Ken Burns (zoom lento).
-- **Modo seguro:** esconde das listas (Monitores, Galeria, Upscale, Editor) e pula na troca automática os wallpapers com nudez explícita. Ligue pelo painel **Modo seguro**, pelo escudo na barra de título, pelo menu da bandeja ou com **Ctrl+Shift+H**. Na primeira vez ele pede o detector de nudez (cerca de 90 MB, baixado uma vez, roda no seu PC sem enviar nada). Cada imagem é analisada uma vez só e a resposta fica guardada; enquanto uma imagem ainda não foi verificada, ela aparece borrada na Galeria. Se o monitor estiver mostrando uma imagem escondida, ele troca na hora; um wallpaper fixado volta quando o modo seguro é desligado. **Sensibilidade:** Rígida esconde mais (pode pegar imagens só sugestivas), Branda esconde só o que é bem claro. Errou alguma? Na Galeria, clique em "Ver borradas (para corrigir)" e, com o botão direito, escolha **Sempre mostrar** ou **Sempre esconder**. Vídeos não são analisados.
+- **Modo seguro:** esconde das listas (Monitores, Galeria, Upscale, Editor) e pula na troca automática os wallpapers sexualizados ou com nudez. Ligue pelo painel **Modo seguro**, pelo escudo na barra de título, pelo menu da bandeja ou com **Ctrl+Shift+H**. Na primeira vez ele pede o detector de conteúdo adulto (cerca de 90 MB, baixado uma vez, roda no seu PC sem enviar nada). Cada imagem é analisada uma vez só e a resposta fica guardada; enquanto uma imagem ainda não foi verificada, ela fica escondida. Se o monitor estiver mostrando uma imagem escondida, ele troca na hora; um wallpaper fixado volta quando o modo seguro é desligado. **Dois níveis:** **Sugestivo** esconde imagens sexualizadas (poses, lingerie, seminudez) e com nudez; **Só nudez explícita** esconde só o que tem nudez de fato. Errou alguma? Na Galeria, clique em "Ver borradas (para corrigir)" e, com o botão direito, escolha **Sempre mostrar** ou **Sempre esconder**. Vídeos não são analisados.
 
 ## Galeria
 Veja os wallpapers das pastas do app, aplique em qualquer monitor, compare antes/depois do 4K e mande para o Editor. Ao abrir uma imagem: **Profundidade 3D nesta imagem**, **Refazer recorte** e **Ver o recorte na imagem**.
@@ -79,7 +79,7 @@ Funcionam em qualquer programa, mesmo com o app minimizado ou só na bandeja. Ag
 | Piscar dos olhos liga/desliga | Ctrl+Shift+P |
 | 3D só no wallpaper atual liga/desliga | Ctrl+Shift+3 |
 | Refazer o recorte do wallpaper atual (próxima tentativa) | Ctrl+Shift+X |
-| Modo seguro (esconder nudez) liga/desliga | Ctrl+Shift+H |
+| Modo seguro (esconder conteúdo adulto) liga/desliga | Ctrl+Shift+H |
 | Mostrar / esconder o app | Ctrl+Alt+W |
 
 Em **Ajustes > Atalhos** você liga/desliga cada um, troca a combinação (clique nas teclas e aperte a nova; Esc cancela, Backspace deixa sem atalho) e volta tudo com **Restaurar padrão**. Pausar, fixar e os liga/desliga mostram um aviso rápido do Windows (dá para desligar em "Mostrar aviso"). Se outro programa já usa uma combinação, o atalho fica marcado em vermelho com o aviso: grave outra.

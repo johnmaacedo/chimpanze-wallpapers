@@ -357,6 +357,9 @@ function cleanupLegacyAi() {
   setTimeout(() => {
     const ia = path.join(process.env.LOCALAPPDATA || app.getPath('userData'), 'ChimpanzeWallpapers', 'ia');
     if (fs.existsSync(ia)) fs.promises.rm(ia, { recursive: true, force: true }).then(() => log.info('limpeza: removido', ia)).catch((err) => log.warn('limpeza falhou', ia, err.message));
+    // 1.8.0's safe mode model, replaced by the four-level one in 1.8.1.
+    const oldSafe = path.join(require('./models').userRoot(), 'models', 'nsfw-vit-base-int8.onnx');
+    if (fs.existsSync(oldSafe)) fs.promises.rm(oldSafe, { force: true }).then(() => log.info('limpeza: removido', oldSafe)).catch(() => {});
     // Editor scratch files from previous sessions only (never the ones in use now).
     const cache = path.join(app.getPath('userData'), 'cache', 'editor');
     try {
@@ -484,7 +487,7 @@ function updateTrayMenu() {
       click: () => setPaused(!scheduler.globalPaused),
     },
     {
-      label: 'Modo seguro (esconder nudez)', type: 'checkbox', checked: !!(config && config.global.safeMode),
+      label: 'Modo seguro (esconder conteúdo adulto)', type: 'checkbox', checked: !!(config && config.global.safeMode),
       click: () => toggleSafeMode(),
     },
     { label: 'Identificar monitores', click: () => identifyMonitors() },
@@ -661,27 +664,26 @@ function toggleSafeMode() {
   const nsfw = require('./ai/nsfw');
   const on = !config.global.safeMode;
   if (on && !nsfw.exists()) {
-    feedback('Modo seguro indisponível', 'Baixe o detector de nudez em Ajustes → Recursos de IA.', 'warn');
+    feedback('Modo seguro indisponível', 'Baixe o detector de conteúdo adulto em Ajustes → Recursos de IA.', 'warn');
     updateTrayMenu();
     return null;
   }
   setGlobal({ safeMode: on });
-  feedback(on ? 'Modo seguro ligado' : 'Modo seguro desligado', on ? 'Wallpapers com nudez explícita ficam escondidos e são pulados.' : 'Todos os wallpapers voltam a aparecer.', on ? 'ok' : 'info');
+  feedback(on ? 'Modo seguro ligado' : 'Modo seguro desligado', on ? (config.global.safeModeLevel === 'explicit' ? 'Wallpapers com nudez explícita' : 'Wallpapers sexualizados ou com nudez') + ' ficam escondidos e são pulados.' : 'Todos os wallpapers voltam a aparecer.', on ? 'ok' : 'info');
   return on;
 }
 
-/** media:list with the safe mode applied: hidden pictures leave the list, unchecked ones are marked. */
+/** media:list with the safe mode applied: hidden and not-yet-checked pictures leave the list (keepHidden: marked instead). */
 function safeFilter(items, opts) {
   const nsfw = require('./ai/nsfw');
   if (!config.global.safeMode || !nsfw.exists()) return items;
-  const level = config.global.safeModeLevel;
   const todo = [];
   const out = [];
   for (const it of items) {
-    const v = nsfw.verdict(it.path, level, config.image(it.path).safe);
+    const v = nsfw.verdict(it.path, config.global.safeModeLevel, config.image(it.path).safe);
     if (v === 'pending') todo.push(it.path);
     it.safe = v;
-    if (v !== 'hidden' || (opts && opts.keepHidden)) out.push(it);
+    if (v === 'ok' || (opts && opts.keepHidden)) out.push(it);
   }
   if (todo.length) nsfw.scanFiles(todo);
   return out;

@@ -101,13 +101,14 @@ export function GalleryPage({ onEdit }: { onEdit: (p: string, tool?: string) => 
   }, [folder]);
   useEffect(() => { if (!safeOn) setShowHidden(false); }, [safeOn]);
   const hiddenCount = useMemo(() => (items || []).filter((i) => i.safe === 'hidden').length, [items]);
+  const pendingCount = useMemo(() => (items || []).filter((i) => i.safe === 'pending').length, [items]);
   const setSafe = async (files: string[], mode: 'show' | 'hide' | null) => {
     await api.invoke('image:safe:set', files, mode);
     toast({ kind: 'ok', title: mode === 'show' ? 'Sempre mostrar' : mode === 'hide' ? 'Sempre esconder' : 'O detector decide', message: `${files.length} imagem(ns) no modo seguro.` });
   };
 
   const shown = useMemo(() => (items || []).filter((i) =>
-    (showHidden || i.safe !== 'hidden') &&
+    (showHidden || !i.safe || i.safe === 'ok') &&
     (filter === 'all' || (filter === 'image' && i.type === 'image') || (filter === 'anim' && i.type !== 'image') || (filter === 'nok' && i.type === 'image' && !i.upscaled) || (filter === 'ed' && !!i.edited)) &&
     (!q || i.name.toLowerCase().includes(q.toLowerCase()))), [items, filter, q, showHidden]);
 
@@ -227,13 +228,13 @@ export function GalleryPage({ onEdit }: { onEdit: (p: string, tool?: string) => 
           ))}
         </div>
       )}
-      {safeOn && hiddenCount > 0 && (
+      {safeOn && hiddenCount + pendingCount > 0 && (
         <div className="row small muted" style={{ marginTop: 14, gap: 8 }}>
-          <ShieldCheck size={14} /> {hiddenCount} escondida(s) pelo modo seguro.
+          <ShieldCheck size={14} /> {hiddenCount} escondida(s) pelo modo seguro{pendingCount ? `, ${pendingCount} ainda sendo verificada(s)` : ''}.
           <Btn className="sm ghost" onClick={() => setShowHidden((v) => !v)}>{showHidden ? 'Esconder de novo' : 'Ver borradas (para corrigir)'}</Btn>
         </div>
       )}
-      <div className="muted small" style={{ marginTop: 14 }}>{items ? `${shown.length} de ${items.length - (showHidden ? 0 : hiddenCount)} arquivos` : 'Carregando…'}{items && !sel.size ? ' · Ctrl+clique seleciona várias, botão direito abre as ações' : ''}</div>
+      <div className="muted small" style={{ marginTop: 14 }}>{items ? `${shown.length} de ${items.length - (showHidden ? 0 : hiddenCount + pendingCount)} arquivos` : 'Carregando…'}{items && !sel.size ? ' · Ctrl+clique seleciona várias, botão direito abre as ações' : ''}</div>
 
       <AnimatePresence>
         {sel.size > 0 && (

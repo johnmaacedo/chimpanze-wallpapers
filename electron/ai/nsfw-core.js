@@ -1,9 +1,11 @@
 'use strict';
-// Nudity check for the "Modo seguro": a ViT image classifier (AdamCodd/vit-base-nsfw-detector,
-// Apache-2.0, trained on photos and drawings) answers how likely a picture is explicit.
-// It runs on the CPU with only a couple of threads, so the desktop stays smooth while a
-// folder is being checked in the background.
-const SIDE = 384; // network input (ViT-base patch16 384)
+// Content check for the "Modo seguro": Freepik's nsfw_image_detector (EVA02, MIT) grades a
+// picture in four levels — neutral, low (suggestive), medium (sexualized), high (explicit) —
+// so the safe mode can hide either sexualized pictures or only explicit nudity.
+// It runs on the CPU with half the cores, so the desktop stays smooth while a folder is checked.
+const SIDE = 448; // network input
+const MEAN = [0.48145466, 0.4578275, 0.40821073]; // CLIP normalisation (the model's timm config)
+const STD = [0.26862954, 0.26130258, 0.27577711];
 
 let ort = null;
 let session = null;
@@ -16,14 +18,15 @@ async function open(modelFile) {
     executionProviders: ['cpu'],
     logSeverityLevel: 3,
     graphOptimizationLevel: 'all',
-    intraOpNumThreads: 2,
+    // Half the cores (2 to 6): the first check of a big collection finishes sooner, the desktop stays smooth.
+    intraOpNumThreads: Math.max(2, Math.min(6, Math.floor((require('os').cpus().length || 4) / 2))),
     interOpNumThreads: 1,
   });
   sessionFile = modelFile;
   return session;
 }
 
-/** Picture → NCHW float32, resized to 384×384 and normalised to -1..1 (mean 0.5, std 0.5). */
+/** Picture → NCHW float32, stretched to 448×448 (bicubic) and normalised. */
 async function pixels(sharp, file) {
   const rgb = await sharp(file, { animated: false, limitInputPixels: false, failOn: 'none' })
     .rotate()
@@ -34,26 +37,23 @@ async function pixels(sharp, file) {
   const n = SIDE * SIDE;
   const out = new Float32Array(3 * n);
   for (let i = 0, s = 0; i < n; i++, s += 3) {
-    out[i] = rgb[s] / 127.5 - 1;
-    out[n + i] = rgb[s + 1] / 127.5 - 1;
-    out[2 * n + i] = rgb[s + 2] / 127.5 - 1;
+    for (let c = 0; c < 3; c++) out[c * n + i] = (rgb[s + c] / 255 - MEAN[c]) / STD[c];
   }
   return out;
 }
 
-/** → { score (0..1, chance of explicit nudity), ms } */
+/** → { probs: [neutral, low, medium, high] (0..1, sum 1), ms } */
 async function classify(modelFile, file) {
   const t0 = Date.now();
   const sharp = require('../img');
   const sess = await open(modelFile);
   const data = await pixels(sharp, file);
-  const input = sess.inputNames[0];
-  const res = await sess.run({ [input]: new ort.Tensor('float32', data, [1, 3, SIDE, SIDE]) });
-  const logits = res[sess.outputNames[0]].data; // [sfw, nsfw]
-  const a = Number(logits[0]); const b = Number(logits[1]);
-  const m = Math.max(a, b);
-  const ea = Math.exp(a - m); const eb = Math.exp(b - m);
-  return { score: eb / (ea + eb), ms: Date.now() - t0 };
+  const res = await sess.run({ [sess.inputNames[0]]: new ort.Tensor('float32', data, [1, 3, SIDE, SIDE]) });
+  const logits = Array.from(res[sess.outputNames[0]].data, Number);
+  const m = Math.max(...logits);
+  const ex = logits.map((v) => Math.exp(v - m));
+  const sum = ex.reduce((a, b) => a + b, 0);
+  return { probs: ex.map((v) => v / sum), ms: Date.now() - t0 };
 }
 
 module.exports = { classify, SIDE };

@@ -24,7 +24,7 @@ export interface GlobalCfg {
   parallax?: boolean; parallaxStrength?: number; parallaxMouse?: boolean;
   parallaxPreset?: 'auto' | 'anime' | 'landscape' | 'real' | 'custom'; parallaxMotion?: string; parallaxBlink?: boolean; parallaxSpeed?: number; parallaxStyle?: 'orbit' | 'walk' | 'travel' | 'dolly' | 'float' | 'breathe' | 'sway'; parallaxDolly?: number; parallaxFocus?: number; parallaxBlur?: number;
   /** Modo seguro: wallpapers with explicit nudity leave the lists and the rotation. */
-  safeMode?: boolean; safeModeLevel?: 'strict' | 'normal' | 'relaxed';
+  safeMode?: boolean; safeModeLevel?: 'suggestive' | 'explicit';
   chatgpt: { autoType?: boolean; autoSend?: boolean; newChat?: boolean };
   upscale: { mode: string; level?: string; fidelity?: number | null; animeModel: string; photoModel: string; artModel: string; target: string; format: string; gpu: string; skipIfLarger: boolean };
   editPresets: { name: string; adj: any }[];
