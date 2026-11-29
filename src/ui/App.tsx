@@ -4,8 +4,9 @@ import { GLIDE, SNAP } from './motion';
 import { Logo } from './components/Logo';
 import {
   MonitorSmartphone, Images, Palette, Sparkles, Settings2, Minus, Square, X, PanelBottomClose, Eye, Pause, Play,
-  CheckCircle2, AlertTriangle, XCircle, Info, ListTodo, SkipForward, Maximize2, FolderOpen,
+  CheckCircle2, AlertTriangle, XCircle, Info, ListTodo, SkipForward, Maximize2, FolderOpen, ShieldCheck, ShieldOff,
 } from 'lucide-react';
+import { safeShortcut } from './components/SafeMode';
 import { api, StoreCtx, useStore, useStoreValue, useThumb, folderName, type Toast } from './api';
 import { MonitorsPage } from './pages/Monitors';
 import { GalleryPage } from './pages/Gallery';
@@ -139,6 +140,7 @@ function Shell() {
           <button className={`tb-btn ${sched?.globalPaused ? 'on' : ''}`} title={sched?.globalPaused ? 'Retomar trocas' : 'Pausar todas as trocas'} onClick={() => api.invoke('scheduler:pause', !sched?.globalPaused)}>
             {sched?.globalPaused ? <Play size={15} /> : <Pause size={15} />}
           </button>
+          <SafeButton size={15} />
           <button className="tb-btn" title="Espiar o wallpaper (segure, ou segure a tecla P)" onMouseDown={() => setPeek(true)} onMouseUp={() => setPeek(false)} onMouseLeave={() => setPeek(false)}><Eye size={16} /></button>
           <button className="tb-btn" title="Modo compacto" onClick={toggleCompact}><PanelBottomClose size={16} /></button>
           <span className="tb-sep" />
@@ -289,6 +291,20 @@ function NewMonitorModal() {
   );
 }
 
+/** Title bar switch of the safe mode (same as its shortcut). */
+function SafeButton({ size }: { size: number }) {
+  const { state } = useStore();
+  if (!state) return null;
+  const on = !!state.config.global.safeMode && !!state.safe?.installed;
+  const key = safeShortcut(state.config.global);
+  const title = (on ? 'Modo seguro ligado: wallpapers com nudez explícita escondidos. Clique para desligar' : 'Ligar o modo seguro (esconde wallpapers com nudez explícita)') + (key ? ` (${key})` : '');
+  return (
+    <button className={`tb-btn ${on ? 'on safe-on' : ''}`} title={title} aria-pressed={on} onClick={() => api.invoke('safe:toggle').catch(() => {})}>
+      {on ? <ShieldCheck size={size} /> : <ShieldOff size={size} />}
+    </button>
+  );
+}
+
 function CompactView({ onExpand, peek, setPeek }: { onExpand: () => void; peek: boolean; setPeek: (v: boolean) => void }) {
   const { state, sched } = useStore();
   if (!state) return null;
@@ -301,6 +317,7 @@ function CompactView({ onExpand, peek, setPeek }: { onExpand: () => void; peek: 
           <button className={`tb-btn ${sched?.globalPaused ? 'on' : ''}`} onClick={() => api.invoke('scheduler:pause', !sched?.globalPaused)} title="Pausar ou retomar">
             {sched?.globalPaused ? <Play size={14} /> : <Pause size={14} />}
           </button>
+          <SafeButton size={14} />
           <button className="tb-btn" title="Espiar (segure)" onMouseDown={() => setPeek(true)} onMouseUp={() => setPeek(false)} onMouseLeave={() => setPeek(false)}><Eye size={15} /></button>
           <button className="tb-btn" title="Expandir" onClick={onExpand}><Maximize2 size={14} /></button>
           <button className="tb-btn close" title="Fechar para a bandeja" onClick={() => api.invoke('win:hide')}><X size={15} /></button>

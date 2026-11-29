@@ -34,6 +34,15 @@ const LIST = {
     models: ['sam2.1-tiny-encoder.onnx', 'sam2.1-tiny-decoder.onnx'],
     bins: [],
   },
+  safe: {
+    label: 'Modo seguro (detector de nudez)',
+    desc: 'Esconde das listas e da troca automática os wallpapers com nudez explícita. Roda no seu PC, sem enviar nada.',
+    // Straight from the model's page (AdamCodd/vit-base-nsfw-detector, Apache-2.0), not a zip.
+    files: [{ name: 'nsfw-vit-base-int8.onnx', url: 'https://huggingface.co/AdamCodd/vit-base-nsfw-detector/resolve/main/onnx/model_quantized.onnx' }],
+    size: 88 * 1048576,
+    models: ['nsfw-vit-base-int8.onnx'],
+    bins: [],
+  },
 };
 /** Download sizes (bytes), filled in when the packages are built (build/make-ai-packages.js). */
 let SIZES = {};
@@ -53,7 +62,7 @@ class Components extends EventEmitter {
   }
   list() {
     return Object.entries(LIST).map(([id, c]) => ({
-      id, label: c.label, desc: c.desc, size: SIZES[c.asset] || 0, installed: this.installed(id), bundled: this.bundled(id),
+      id, label: c.label, desc: c.desc, size: SIZES[c.asset] || c.size || 0, installed: this.installed(id), bundled: this.bundled(id),
       job: this.jobs[id] ? { progress: this.jobs[id].progress, stage: this.jobs[id].stage, error: this.jobs[id].error } : null,
     }));
   }
@@ -66,36 +75,20 @@ class Components extends EventEmitter {
     if (this.jobs[id] && this.jobs[id].running) return false;
     const root = models.userRoot();
     const dl = path.join(root, 'downloads'); await fsp.mkdir(dl, { recursive: true });
-    const zip = path.join(dl, c.asset);
     this.set(id, { running: true, progress: 0, stage: 'Baixando…', error: '' });
     try {
-      // Resumable download (a cut connection continues where it stopped).
-      for (let attempt = 0; attempt < 6; attempt++) {
-        const have = fs.existsSync(zip) ? fs.statSync(zip).size : 0;
-        const res = await net.fetch(BASE + c.asset, { headers: have ? { Range: `bytes=${have}-` } : {} });
-        if (res.status === 416) break; // already complete
-        if (!res.ok) throw new Error(`O download respondeu ${res.status}.`);
-        const total = Number(res.headers.get('content-range')?.split('/')[1] || res.headers.get('content-length') || 0) + (res.status === 206 ? 0 : 0);
-        const full = res.status === 206 ? total : Number(res.headers.get('content-length') || 0);
-        const out = fs.createWriteStream(zip, { flags: res.status === 206 ? 'a' : 'w' });
-        let got = res.status === 206 ? have : 0;
-        try {
-          const reader = res.body.getReader();
-          for (;;) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            if (!out.write(Buffer.from(value))) await new Promise((r) => out.once('drain', r));
-            got += value.length;
-            if (full) this.set(id, { progress: Math.min(0.97, (got / full) * 0.97), stage: `Baixando… ${Math.round(got / 1048576)} de ${Math.round(full / 1048576)} MB` });
-          }
-          await new Promise((r) => out.end(r));
-          if (!full || got >= full) break;
-        } catch (err) {
-          await new Promise((r) => out.end(r));
-          log.warn('recursos: download interrompido, continuando', c.asset, err.message);
-          await new Promise((r) => setTimeout(r, 2000));
+      if (c.files) {
+        // Loose model files: each one is downloaded next to the others, then moved into models/.
+        await fsp.mkdir(path.join(root, 'models'), { recursive: true });
+        for (const f of c.files) {
+          const part = path.join(dl, f.name + '.part');
+          await this.download(id, f.url, part);
+          await fsp.rename(part, path.join(root, 'models', f.name));
         }
+        return this.finish(id);
       }
+      const zip = path.join(dl, c.asset);
+      await this.download(id, BASE + c.asset, zip);
       this.set(id, { progress: 0.98, stage: 'Instalando…' });
       // The package holds models/… and bin/… : unpack straight into the app's folder.
       await new Promise((resolve, reject) => {
@@ -108,17 +101,51 @@ class Components extends EventEmitter {
         p.on('exit', (code) => (code === 0 ? resolve() : reject(new Error('Não consegui descompactar: ' + err.slice(0, 200)))));
       });
       await fsp.rm(zip, { force: true });
-      if (!this.installed(id)) throw new Error('O pacote baixado está incompleto.');
-      log.info('recursos: instalado', id);
-      this.set(id, { running: false, progress: 1, stage: 'Pronto', error: '' });
-      delete this.jobs[id];
-      this.emit('installed', id);
-      this.emit('status', this.list());
-      return true;
+      return this.finish(id);
     } catch (err) {
       log.error('recursos: falhou', id, err.message);
       this.set(id, { running: false, error: err.message, stage: '' });
       throw err;
+    }
+  }
+
+  finish(id) {
+    if (!this.installed(id)) throw new Error('O pacote baixado está incompleto.');
+    log.info('recursos: instalado', id);
+    this.set(id, { running: false, progress: 1, stage: 'Pronto', error: '' });
+    delete this.jobs[id];
+    this.emit('installed', id);
+    this.emit('status', this.list());
+    return true;
+  }
+
+  /** Resumable download (a cut connection continues where it stopped). */
+  async download(id, url, zip) {
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const have = fs.existsSync(zip) ? fs.statSync(zip).size : 0;
+      const res = await net.fetch(url, { headers: have ? { Range: `bytes=${have}-` } : {} });
+      if (res.status === 416) break; // already complete
+      if (!res.ok) throw new Error(`O download respondeu ${res.status}.`);
+      const total = Number(res.headers.get('content-range')?.split('/')[1] || res.headers.get('content-length') || 0) + (res.status === 206 ? 0 : 0);
+      const full = res.status === 206 ? total : Number(res.headers.get('content-length') || 0);
+      const out = fs.createWriteStream(zip, { flags: res.status === 206 ? 'a' : 'w' });
+      let got = res.status === 206 ? have : 0;
+      try {
+        const reader = res.body.getReader();
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (!out.write(Buffer.from(value))) await new Promise((r) => out.once('drain', r));
+          got += value.length;
+          if (full) this.set(id, { progress: Math.min(0.97, (got / full) * 0.97), stage: `Baixando… ${Math.round(got / 1048576)} de ${Math.round(full / 1048576)} MB` });
+        }
+        await new Promise((r) => out.end(r));
+        if (!full || got >= full) break;
+      } catch (err) {
+        await new Promise((r) => out.end(r));
+        log.warn('recursos: download interrompido, continuando', path.basename(zip), err.message);
+        await new Promise((r) => setTimeout(r, 2000));
+      }
     }
   }
 

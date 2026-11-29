@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Film, Sparkles, BoxSelect, Scissors, Check, EyeOff, SlidersHorizontal, Music2 } from 'lucide-react';
+import { Film, Sparkles, BoxSelect, Scissors, Check, EyeOff, SlidersHorizontal, Music2, ShieldQuestion, ShieldOff } from 'lucide-react';
 import { useThumb, mediaUrl, useStore, type MediaItem } from '../api';
 
 /** Gallery tile — lazy thumbnail; videos/GIFs play on hover. */
@@ -28,7 +28,7 @@ export function Tile({ item, onOpen, current, index, selected, selecting, onTogg
     <div
       ref={ref}
       style={{ ['--i' as any]: Math.min(index, 24) }}
-      className={`tile ${selected ? 'sel' : ''} ${selecting ? 'selecting' : ''}`}
+      className={`tile ${selected ? 'sel' : ''} ${selecting ? 'selecting' : ''} ${item.safe === 'pending' || item.safe === 'hidden' ? 'safe-blur' : ''}`}
       onClick={(e) => { if (onToggle && (e.ctrlKey || e.metaKey || e.shiftKey || selecting)) onToggle(e.shiftKey); else onOpen(); }}
       onContextMenu={(e) => { if (onMenu) { e.preventDefault(); onMenu(e.clientX, e.clientY); } }}
       onMouseEnter={() => setHover(true)}
@@ -50,6 +50,8 @@ export function Tile({ item, onOpen, current, index, selected, selecting, onTogg
         {!dimg?.music && dimg?.musicCat && <span className="badge look" title="Tem categoria de música"><Music2 size={10} /></span>}
         {dimg?.music && <span className="badge look" title={`Música: ${dimg.music.title}`}><Music2 size={10} /></span>}
         {dimg?.blink === false && <span className="badge d3off" title="Não pisca nesta imagem"><EyeOff size={10} /></span>}
+        {item.safe === 'pending' && <span className="badge safe" title="O modo seguro ainda está verificando esta imagem"><ShieldQuestion size={10} /> Verificando</span>}
+        {item.safe === 'hidden' && <span className="badge safe" title="Escondida pelo modo seguro"><ShieldOff size={10} /> Escondida</span>}
         {animated && <span className="badge anim"><Film size={10} /> {item.type === 'gif' ? 'GIF' : 'Vídeo'}</span>}
       </div>
       {onToggle && <button className="tile-mark" title="Selecionar (Ctrl+clique)" onClick={(e) => { e.stopPropagation(); onToggle(e.shiftKey); }}>{selected && <Check size={13} />}</button>}

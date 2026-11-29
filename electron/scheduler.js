@@ -7,6 +7,7 @@ const library = require('./library');
 const { mediaUrl } = require('./protocol');
 const log = require('./log');
 const depth = require('./ai/depth');
+const nsfw = require('./ai/nsfw');
 
 const CATALOG = require('./transitions.json');
 const TRANSITIONS = CATALOG.list.map((t) => t.id);
@@ -67,6 +68,7 @@ class Scheduler extends EventEmitter {
     // Restore what was on screen, else start from the current Windows wallpaper.
     let item = cfg.fixed || cfg.current;
     if (item && !fs.existsSync(item)) item = '';
+    if (item && cfg.folder && !(await this.allowed(item))) item = ''; // modo seguro: pick a safe one instead
     if (!item && cfg.folder) {
       await this.next(mon.id, { instant: true });
     } else if (item) {
@@ -207,6 +209,47 @@ class Scheduler extends EventEmitter {
     } catch (_) { /* best effort */ }
   }
 
+  // --- Modo seguro -------------------------------------------------------------
+
+  /** Safe mode is on and can work (the detector is installed). */
+  safeOn() {
+    return !!this.config.global.safeMode && nsfw.exists();
+  }
+
+  /** May `file` be put on screen? (checks it now if it was never checked; only with the safe mode on). */
+  async allowed(file) {
+    if (!this.safeOn() || !file) return true;
+    const own = this.config.image(file).safe;
+    if (own === 'show') return true;
+    if (own === 'hide') return false;
+    if (!nsfw.checkable(file)) return true;
+    await nsfw.score(file);
+    return nsfw.verdict(file, this.config.global.safeModeLevel, own) !== 'hidden';
+  }
+
+  /**
+   * Safe mode switched on (or its sensitivity changed): monitors showing a hidden picture move
+   * on to a safe one. Switched off: pinned monitors get their own picture back.
+   * → number of monitors that changed.
+   */
+  async enforceSafe() {
+    let changed = 0;
+    for (const mon of this.monitors.monitors) {
+      const cfg = this.config.monitor(mon.id);
+      if (!this.hosts.get(mon.id)) continue;
+      if (!this.safeOn()) {
+        if (cfg.fixed && cfg.current !== cfg.fixed && fs.existsSync(cfg.fixed)) { this.display(mon.id, cfg.fixed, { instant: false }); changed++; }
+        continue;
+      }
+      const cur = cfg.current || cfg.fixed;
+      if (!cur || await this.allowed(cur)) continue;
+      if (!cfg.folder) { log.warn('modo seguro: monitor sem pasta mostrando imagem escondida', mon.id); continue; }
+      // A pinned picture stays pinned (it comes back when the safe mode is switched off).
+      try { await this.next(mon.id); changed++; } catch (err) { log.warn('modo seguro:', err.message); }
+    }
+    return changed;
+  }
+
   reschedule(id) {
     const cfg = this.config.monitor(id);
     const s = this.st(id);
@@ -235,20 +278,31 @@ class Scheduler extends EventEmitter {
     const items = await library.listMedia(cfg.folder, { includeSubfolders: cfg.includeSubfolders });
     if (!items.length) throw new Error('A pasta deste monitor não tem imagens ou vídeos suportados.');
     const paths = items.map((i) => i.path);
+    const safe = this.safeOn();
+    if (safe) nsfw.scanFiles(paths); // the rest of the folder is checked in the background
+    const hiddenAll = () => new Error('Todos os wallpapers desta pasta estão escondidos pelo modo seguro.');
     if (cfg.order === 'sequential') {
       let idx = paths.indexOf(cfg.current);
-      idx = idx < 0 ? (dir > 0 ? 0 : paths.length - 1) : (idx + dir + paths.length) % paths.length;
-      return paths[idx];
+      for (let n = 0; n < paths.length; n++) {
+        idx = idx < 0 ? (dir > 0 ? 0 : paths.length - 1) : (idx + dir + paths.length) % paths.length;
+        if (!safe || await this.allowed(paths[idx])) return paths[idx];
+      }
+      throw hiddenAll();
     }
     // Random without repeats until every item has been shown ("shuffle bag").
     const setNow = new Set(paths);
     s.bag = s.bag.filter((p) => setNow.has(p));
-    if (s.bagFolder !== cfg.folder || !s.bag.length) {
-      s.bagFolder = cfg.folder;
-      s.bag = shuffle(paths.slice());
-      if (s.bag.length > 1 && s.bag[0] === cfg.current) s.bag.push(s.bag.shift());
+    for (let n = 0, refills = 0; n <= 2 * paths.length && refills < 2; n++) {
+      if (s.bagFolder !== cfg.folder || !s.bag.length) {
+        s.bagFolder = cfg.folder;
+        s.bag = shuffle(paths.slice());
+        if (s.bag.length > 1 && s.bag[0] === cfg.current) s.bag.push(s.bag.shift());
+        refills++;
+      }
+      const cand = s.bag.shift();
+      if (!safe || await this.allowed(cand)) return cand;
     }
-    return s.bag.shift();
+    throw hiddenAll();
   }
 
   async next(id, opts = {}) {
@@ -278,7 +332,7 @@ class Scheduler extends EventEmitter {
     let item = null;
     while (s.history.length) {
       const cand = s.history.pop();
-      if (cand !== cfg.current && fs.existsSync(cand)) { item = cand; break; }
+      if (cand !== cfg.current && fs.existsSync(cand) && await this.allowed(cand)) { item = cand; break; }
     }
     if (!item) {
       if (cfg.order === 'sequential' && cfg.folder) item = await this.pickNext(id, -1);

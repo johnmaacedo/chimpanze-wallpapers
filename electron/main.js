@@ -483,6 +483,10 @@ function updateTrayMenu() {
       label: scheduler && scheduler.globalPaused ? 'Retomar trocas automáticas' : 'Pausar trocas automáticas',
       click: () => setPaused(!scheduler.globalPaused),
     },
+    {
+      label: 'Modo seguro (esconder nudez)', type: 'checkbox', checked: !!(config && config.global.safeMode),
+      click: () => toggleSafeMode(),
+    },
     { label: 'Identificar monitores', click: () => identifyMonitors() },
     { type: 'separator' },
     { label: 'Sair', click: () => quit() },
@@ -518,6 +522,7 @@ app.on('before-quit', () => {
   try { if (shortcuts) shortcuts.dispose(); else globalShortcut.unregisterAll(); } catch (_) { /* ignore */ }
   try { if (localAi) localAi.stop(); } catch (_) { /* ignore */ }
   try { if (music) music.destroy(); } catch (_) { /* ignore */ }
+  try { require('./ai/nsfw').saveNow(); } catch (_) { /* ignore */ }
 });
 
 app.on('window-all-closed', (e) => {
@@ -539,6 +544,7 @@ function publicState() {
     platform: process.platform,
     raisedDesktop: IS_WIN ? safe(() => platform.isRaisedDesktop(), false) : false,
     depthModel: require('./ai/depth').exists(),
+    safe: require('./ai/nsfw').status(),
     monitors: online,
     offline,
     config: config.data,
@@ -586,6 +592,7 @@ function setGlobal(patch) {
   if (patch && ('parallax' in patch || 'parallaxBlink' in patch || 'reduceMotion' in patch)) scheduler.refreshDepth();
   if (patch && 'shortcuts' in patch && shortcuts) broadcast('shortcuts', shortcuts.apply());
   if (patch && 'music' in patch) syncMusic();
+  if (patch && ('safeMode' in patch || 'safeModeLevel' in patch)) safeModeChanged();
   updatePointerTimer();
   broadcast('state', publicState());
   return g;
@@ -617,6 +624,67 @@ function setPaused(p) {
   updateTrayMenu();
   broadcast('state', publicState());
   return scheduler.globalPaused;
+}
+
+// ---------------------------------------------------------------------------
+// Modo seguro: wallpapers with explicit nudity leave the lists and the rotation
+
+/** Every folder the app uses (monitors first: they matter most), checked in the background. */
+async function scanSafeFolders() {
+  const nsfw = require('./ai/nsfw');
+  if (!config.global.safeMode || !nsfw.exists()) return;
+  const seen = new Set();
+  const list = [];
+  for (const m of monitors.monitors) {
+    const c = config.monitor(m.id);
+    if (c.folder) list.push({ folder: c.folder, includeSubfolders: !!c.includeSubfolders });
+  }
+  for (const c of Object.values(config.data.monitors)) if (c.folder) list.push({ folder: c.folder, includeSubfolders: !!c.includeSubfolders });
+  for (const f of config.global.folders || []) if (f) list.push({ folder: f, includeSubfolders: false });
+  for (const x of list) {
+    const k = path.resolve(x.folder).toLowerCase() + (x.includeSubfolders ? '|sub' : '');
+    if (seen.has(k)) continue;
+    seen.add(k);
+    try { nsfw.scanFiles((await library.listMedia(x.folder, { includeSubfolders: x.includeSubfolders })).map((i) => i.path)); } catch (_) { /* folder gone */ }
+  }
+}
+
+function safeModeChanged() {
+  updateTrayMenu();
+  scheduler.enforceSafe().catch((err) => log.warn('modo seguro:', err.message)).finally(() => broadcast('state', publicState()));
+  scanSafeFolders().catch(() => {});
+  broadcast('media-changed', { safe: true });
+}
+
+/** From the shortcut, the tray and the UI button. → the new state, or null when the detector is missing. */
+function toggleSafeMode() {
+  const nsfw = require('./ai/nsfw');
+  const on = !config.global.safeMode;
+  if (on && !nsfw.exists()) {
+    feedback('Modo seguro indisponível', 'Baixe o detector de nudez em Ajustes → Recursos de IA.', 'warn');
+    updateTrayMenu();
+    return null;
+  }
+  setGlobal({ safeMode: on });
+  feedback(on ? 'Modo seguro ligado' : 'Modo seguro desligado', on ? 'Wallpapers com nudez explícita ficam escondidos e são pulados.' : 'Todos os wallpapers voltam a aparecer.', on ? 'ok' : 'info');
+  return on;
+}
+
+/** media:list with the safe mode applied: hidden pictures leave the list, unchecked ones are marked. */
+function safeFilter(items, opts) {
+  const nsfw = require('./ai/nsfw');
+  if (!config.global.safeMode || !nsfw.exists()) return items;
+  const level = config.global.safeModeLevel;
+  const todo = [];
+  const out = [];
+  for (const it of items) {
+    const v = nsfw.verdict(it.path, level, config.image(it.path).safe);
+    if (v === 'pending') todo.push(it.path);
+    it.safe = v;
+    if (v !== 'hidden' || (opts && opts.keepHidden)) out.push(it);
+  }
+  if (todo.length) nsfw.scanFiles(todo);
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -659,6 +727,9 @@ async function runShortcut(id, { all }) {
     return m ? [m] : [];
   };
   switch (id) {
+    case 'safe':
+      toggleSafeMode();
+      return;
     case 'window':
       if (mainWin && mainWin.isVisible() && mainWin.isFocused()) hideMain(); else showMain();
       return;
@@ -787,6 +858,7 @@ function registerIpc() {
   components.on('status', (list) => broadcast('components', list));
   components.on('installed', (id) => {
     if (id === 'depth') scheduler.refreshDepth();
+    if (id === 'safe' && config.global.safeMode) safeModeChanged();
     broadcast('state', publicState());
     broadcast('toast', { kind: 'ok', title: 'Recurso de IA instalado', message: require('./components').LIST[id].label });
   });
@@ -796,7 +868,28 @@ function registerIpc() {
   setTimeout(() => {
     components.fromInstaller().then((ids) => { if (ids.length) log.info('recursos: baixados a pedido do instalador', ids.join(', ')); }).catch(() => {});
   }, 4000);
-  h('media:list', async (folder, opts) => library.listMediaDetailed(folder, opts || {}));
+  h('media:list', async (folder, opts) => safeFilter(await library.listMediaDetailed(folder, opts || {}), opts || {}));
+  // Modo seguro: switch, status, and the user's own call for one picture ("sempre mostrar" / "sempre esconder").
+  h('safe:toggle', () => toggleSafeMode());
+  h('safe:status', () => require('./ai/nsfw').status());
+  h('image:safe:set', (files, mode) => {
+    for (const f of [].concat(files || [])) config.setImage(f, { safe: mode === 'show' || mode === 'hide' ? mode : undefined });
+    if (config.global.safeMode) scheduler.enforceSafe().catch(() => {});
+    broadcast('state', publicState());
+    broadcast('media-changed', { safe: true });
+    return true;
+  });
+  {
+    // Background checks: lists refresh quietly as answers arrive.
+    const nsfw = require('./ai/nsfw');
+    let t = null;
+    nsfw.events.on('progress', (st) => {
+      broadcast('safe', st);
+      clearTimeout(t);
+      t = setTimeout(() => broadcast('safe-refresh', st), 400);
+    });
+    setTimeout(() => scanSafeFolders().catch(() => {}), 12000);
+  }
   // Galeria: organize the wallpaper folders from the app (copy in, move, Recycle Bin, new folder).
   const gallery = require('./gallery-ops').create({ config, scheduler, broadcast });
   h('gallery:add', (folder, files) => gallery.add(folder, files));

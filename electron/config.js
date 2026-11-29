@@ -32,6 +32,9 @@ function defaultGlobal() {
     parallaxFocus: 0.35, // 0 = background still … 1 = nearest layer still
     parallaxBlur: 0.2, // 0–1: background blur (depth of field)
     parallaxMouse: true,
+    // Modo seguro: wallpapers with explicit nudity are left out of the lists and the rotation.
+    safeMode: false,
+    safeModeLevel: 'normal', // strict | normal | relaxed (how sure the detector must be)
     chatgpt: { autoType: true, autoSend: true, newChat: true },
     easing: 'easeInOutCubic',
     preferUpscaled: true,
@@ -203,6 +206,7 @@ class ConfigStore {
       next.music = { id: next.music.id, title: String(next.music.title || '').slice(0, 200), channel: String(next.music.channel || '').slice(0, 120), length: String(next.music.length || '').slice(0, 12) };
     } else delete next.music;
     if (typeof next.musicCat !== 'string' || !next.musicCat) delete next.musicCat; // id of a music category
+    if (next.safe !== 'show' && next.safe !== 'hide') delete next.safe; // the user's own call for the safe mode
     if (!next.fix) delete next.fix; // when the cut was last corrected by hand
     if (Object.keys(next).length) this.data.images[key] = next; else delete this.data.images[key];
     this.save();

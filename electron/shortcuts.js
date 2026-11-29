@@ -15,6 +15,7 @@ const ACTIONS = [
   { id: 'blink', label: 'Piscar dos olhos (liga / desliga)', key: 'Ctrl+Shift+P' },
   { id: 'depthImage', label: '3D só no wallpaper atual (liga / desliga)', key: 'Ctrl+Shift+3', perMonitor: true },
   { id: 'recut', label: 'Refazer o recorte do wallpaper atual', key: 'Ctrl+Shift+X', perMonitor: true },
+  { id: 'safe', label: 'Modo seguro: esconder nudez (liga / desliga)', key: 'Ctrl+Shift+H' },
   { id: 'window', label: 'Mostrar / esconder o app', key: 'Ctrl+Alt+W' },
 ];
 
