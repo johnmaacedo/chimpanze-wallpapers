@@ -1,7 +1,7 @@
 'use strict';
 // File work of the Galeria: bring pictures into a folder, move them, send them to the
 // Recycle Bin, make folders. A picture travels with its own versions (_4K, _Editado,
-// _Backup), its per-picture settings (3D, cut, music…) and the monitors showing it.
+// _Backup), its per-picture settings (3D, cut, look).
 const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');

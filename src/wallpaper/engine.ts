@@ -324,6 +324,11 @@ class Media {
 
 /** Minimum time between frames when nothing but the slow idle animations moves (~60 fps). */
 const IDLE_FRAME_MS = 1000 / 60 - 1.5;
+/**
+ * The 3D camera loop is slow (12 s per turn): 30 frames a second look the same and halve the
+ * GPU work of the heaviest shader path (about 17 texture reads per pixel, on every monitor).
+ */
+const PAR_FRAME_MS = 1000 / 30 - 1.5;
 
 export class Engine {
   private gl: WebGL2RenderingContext;
@@ -671,7 +676,8 @@ export class Engine {
     // The slow camera loop and Ken Burns run at most ~60 frames a second: on a 300 Hz
     // monitor drawing every refresh kept the GPU busy for nothing (the movement looks the same).
     // Transitions are short and drawn at the monitor's full rate.
-    const minGap = transitioning ? this.maxFrameMs : IDLE_FRAME_MS;
+    const par3d = this.parAmt > 0.001 && !!((this.to.depthTex && !this.to.parOff) || (this.from && this.from.depthTex && !this.from.parOff));
+    const minGap = transitioning ? this.maxFrameMs : par3d ? PAR_FRAME_MS : IDLE_FRAME_MS;
     if (minGap > 0 && this.firstFrameSent && !this.paused && now - this.lastDrawn < minGap) {
       // Sleep until the next frame is due instead of waking up on every refresh.
       clearTimeout(this.capTimer);

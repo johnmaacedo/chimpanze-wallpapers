@@ -42,7 +42,7 @@ if (!app.requestSingleInstanceLock()) {
   });
 }
 
-let config; let shortcuts; let monitors; let hosts; let scheduler; let jobs; let platform; let library; let upscaler; let tools; let lama; let chatgpt; let localAi; let music; let components;
+let config; let shortcuts; let monitors; let hosts; let scheduler; let jobs; let platform; let library; let upscaler; let tools; let lama; let chatgpt; let localAi; let components;
 let mainWin = null;
 let tray = null;
 let quitting = false;
@@ -106,10 +106,7 @@ async function boot() {
 
   scheduler.on('state', (s) => broadcast('scheduler', s));
   scheduler.on('tick', (s) => broadcast('scheduler', s));
-  scheduler.on('displayed', () => { pushState(); syncMusic(); });
-  music = new (require('./music').Music)({ config });
-  music.on('status', (st) => broadcast('music', st));
-  setTimeout(() => music.checkAccount(), 3000);
+  scheduler.on('displayed', () => { pushState(); updatePointerTimer(); });
   scheduler.on('error', (e) => broadcast('toast', { kind: 'error', title: monitorName(e.id), message: e.message }));
   jobs.on('job', (j) => broadcast('job', j));
   jobs.on('cleared', () => broadcast('jobs', jobs.list()));
@@ -152,7 +149,7 @@ let pointerTimer = null;
 let lastPointer = '';
 function updatePointerTimer() {
   const g = config.global;
-  const want = scheduler.parallaxOn() && g.parallaxMouse !== false;
+  const want = g.parallaxMouse !== false && scheduler.anyDepthShown();
   if (want && !pointerTimer) pointerTimer = setInterval(pollPointer, 33);
   if (!want && pointerTimer) { clearInterval(pointerTimer); pointerTimer = null; lastPointer = ''; }
 }
@@ -298,11 +295,6 @@ function startOcclusionWatch() {
         if (g.pauseOnMaximized && info.maximized && inside) occ = true;
       }
       scheduler.setOccluded(m.id, occ);
-      // A fullscreen game or film over the main monitor: the wallpaper's music waits.
-      if (music && musicMonitor() && musicMonitor().id === m.id) {
-        const r = info && info.rect; const t = m.rect;
-        music.setPaused(!!(r && g.pauseOnFullscreen && r.x <= t.x && r.y <= t.y && r.x + r.width >= t.x + t.width && r.y + r.height >= t.y + t.height));
-      }
     }
   }, 1500);
 }
@@ -379,6 +371,9 @@ function cleanupLegacyAi() {
     // 1.8.0's safe mode model, replaced by the four-level one in 1.8.1.
     const oldSafe = path.join(require('./models').userRoot(), 'models', 'nsfw-vit-base-int8.onnx');
     if (fs.existsSync(oldSafe)) fs.promises.rm(oldSafe, { force: true }).then(() => log.info('limpeza: removido', oldSafe)).catch(() => {});
+    // 1.9.1: the wallpaper music (YouTube player) was removed: its browser data goes too.
+    const musicData = path.join(app.getPath('userData'), 'Partitions', 'music');
+    if (fs.existsSync(musicData)) fs.promises.rm(musicData, { recursive: true, force: true }).then(() => log.info('limpeza: removido', musicData)).catch(() => {});
     // Editor scratch files from previous sessions only (never the ones in use now).
     const cache = path.join(app.getPath('userData'), 'cache', 'editor');
     try {
@@ -521,19 +516,6 @@ function updateTrayMenu() {
   tray.setContextMenu(menu);
 }
 
-/** Plays the music of the wallpaper on the main monitor (or stops, if it has none). */
-/** The monitor whose wallpaper sets the music: the one chosen (global.music.follow), else the main one. */
-function musicMonitor() {
-  const f = (config.global.music || {}).follow;
-  return (f && monitors.monitors.find((x) => x.id === f)) || monitors.monitors.find((x) => x.primary) || monitors.monitors[0] || null;
-}
-function syncMusic() {
-  if (!music || !monitors) return;
-  const m = musicMonitor();
-  const cfg = m ? config.monitor(m.id) : null;
-  music.sync(cfg ? cfg.fixed || cfg.current : null);
-}
-
 function quit() {
   quitting = true;
   app.quit();
@@ -548,7 +530,6 @@ app.on('before-quit', () => {
   try { if (hosts) hosts.destroyAll(); } catch (_) { /* ignore */ }
   try { if (shortcuts) shortcuts.dispose(); else globalShortcut.unregisterAll(); } catch (_) { /* ignore */ }
   try { if (localAi) localAi.stop(); } catch (_) { /* ignore */ }
-  try { if (music) music.destroy(); } catch (_) { /* ignore */ }
   try { require('./ai/nsfw').saveNow(); } catch (_) { /* ignore */ }
 });
 
@@ -611,7 +592,13 @@ function imageDepthInfo(file) {
   const cuts = require('./ai/depth').CUTS;
   const o = config.image(file);
   const cut = Math.min(cuts.length - 1, o.cut || 0);
-  return { off: o.depth === false, cut, label: cuts[cut], count: cuts.length, fix: !!o.fix };
+  return { off: !scheduler.depthFor(file), cut, label: cuts[cut], count: cuts.length, fix: !!o.fix };
+}
+
+/** 3D on/off for one picture: stored only when it differs from the global switch. */
+function setImageDepth(file, on) {
+  const all = !!config.global.parallax;
+  config.setImage(file, { depth: on === all ? undefined : !!on });
 }
 
 // ---------------------------------------------------------------------------
@@ -628,7 +615,6 @@ function setGlobal(patch) {
   }
   if (patch && ('parallax' in patch || 'reduceMotion' in patch)) scheduler.refreshDepth();
   if (patch && 'shortcuts' in patch && shortcuts) broadcast('shortcuts', shortcuts.apply());
-  if (patch && 'music' in patch) syncMusic();
   if (patch && ('safeMode' in patch || 'safeModeLevel' in patch)) safeModeChanged();
   updatePointerTimer();
   pushState();
@@ -823,10 +809,12 @@ async function runShortcut(id, { all }) {
       if (!list.length) { feedback('Nenhuma imagem no ar', 'Este monitor não está mostrando uma imagem do app.', 'warn'); return; }
       const files = [...new Set(list.map((m) => config.monitor(m.id).current))];
       if (id === 'depthImage') {
-        const on = files.some((f) => config.image(f).depth === false);
-        for (const f of files) { config.setImage(f, { depth: on ? undefined : false }); scheduler.redisplayFile(f); }
+        if (!require('./ai/depth').exists()) { feedback('Profundidade 3D indisponível', 'Baixe em Ajustes → Recursos de IA.', 'warn'); return; }
+        const on = files.some((f) => !scheduler.depthFor(f));
+        for (const f of files) { setImageDepth(f, on); scheduler.redisplayFile(f); }
+        updatePointerTimer();
         pushState();
-        feedback(on ? '3D ligado neste wallpaper' : '3D desligado neste wallpaper', on ? 'Esta imagem volta a se mover em camadas.' : 'Esta imagem fica parada; as outras continuam em 3D.', on ? 'ok' : 'info');
+        feedback(on ? '3D ligado neste wallpaper' : '3D desligado neste wallpaper', on ? 'Esta imagem passa a se mover em camadas.' : 'Esta imagem fica parada.', on ? 'ok' : 'info');
         return;
       }
       const depth = require('./ai/depth');
@@ -954,30 +942,6 @@ function registerIpc() {
   h('media:url', (file) => proto.mediaUrl(file));
   h('media:size', (file) => library.imageSize(file));
   // Per-picture depth: switch the 3D off/on for one wallpaper, and redo its cut.
-  // Music of a wallpaper (YouTube): search, listen, keep.
-  h('music:status', () => music.status());
-  h('music:search', (q) => require('./music').search(String(q || '')));
-  h('music:preview', (t) => { if (t && t.id) music.play(t.id, t.title, null, true); return music.status(); });
-  h('music:stopPreview', () => { music.endPreview(); syncMusic(); return music.status(); });
-  h('music:show', () => { music.show(); return true; });
-  h('music:toggle', () => music.toggle());
-  h('music:seek', (t) => music.seek(t));
-  h('music:login', () => { music.login(); return true; });
-  h('music:account', () => music.checkAccount());
-  h('music:setCat', (files, catId) => {
-    for (const f of [].concat(files || [])) config.setImage(f, { musicCat: catId || undefined });
-    syncMusic();
-    pushState();
-    return true;
-  });
-  h('music:next', () => { if (music.current && music.current.cat) { const c = music.categories().find((x) => x.id === music.current.cat); const t = c && music.draw(c, music.current.id); if (t) { const { file, cat } = music.current; music.current = null; music.play(t.id, t.title, file, false, cat); } } return music.status(); });
-  h('music:set', (file, t) => {
-    config.setImage(file, { music: t && t.id ? t : undefined });
-    music.endPreview();
-    syncMusic();
-    pushState();
-    return config.image(file).music || null;
-  });
   h('image:depth', (file) => imageDepthInfo(file));
   // Own look of one wallpaper (movement preset/strength/speed).
   const imageLook = (file) => { const o = config.image(file); return { look: o.look || null }; };
@@ -997,8 +961,9 @@ function registerIpc() {
     return imageLook(file);
   });
   h('image:depth:set', (file, on) => {
-    config.setImage(file, { depth: on ? undefined : false });
+    setImageDepth(file, on);
     scheduler.redisplayFile(file);
+    updatePointerTimer();
     pushState();
     return imageDepthInfo(file);
   });

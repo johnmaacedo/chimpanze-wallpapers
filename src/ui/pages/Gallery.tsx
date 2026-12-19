@@ -6,7 +6,6 @@ import { Tile } from '../components/Tile';
 import { Lightbox } from '../components/Lightbox';
 import { Btn, Segmented } from '../components/controls';
 import { UpscaleConfirm } from '../components/UpscalePicker';
-import { useMusicCats } from '../components/Music';
 
 export function GalleryPage({ onEdit }: { onEdit: (p: string, tool?: string) => void }) {
   const { state, mediaVersion, toast } = useStore();
@@ -32,7 +31,6 @@ export function GalleryPage({ onEdit }: { onEdit: (p: string, tool?: string) => 
   const [anchor, setAnchor] = useState<number | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; item: MediaItem; index: number } | null>(null);
   const [openCut, setOpenCut] = useState(false);
-  const { cats } = useMusicCats();
   const { setGlobal, setMonitor } = useStore();
   const [subs, setSubs] = useState<string[]>([]);
   const [confirmTrash, setConfirmTrash] = useState<string[] | null>(null);
@@ -265,11 +263,6 @@ export function GalleryPage({ onEdit }: { onEdit: (p: string, tool?: string) => 
             {confirmTrash
               ? <><b className="small" style={{ color: 'var(--danger)' }}>Mandar {confirmTrash.length} para a Lixeira?</b><Btn className="sm danger" onClick={() => doTrash(confirmTrash)}><Trash2 size={13} /> Sim, excluir</Btn><Btn className="sm ghost" onClick={() => setConfirmTrash(null)}>Não</Btn></>
               : <Btn className="sm ghost" title="Manda as selecionadas (e as versões 4K/editadas) para a Lixeira do Windows" onClick={() => setConfirmTrash([...sel])}><Trash2 size={13} /> Excluir</Btn>}
-            <select className="select sm" value="" title="Liga as selecionadas a uma categoria de música" disabled={!pickedImages.length} onChange={async (e) => { const v = e.target.value; if (!v) return; await api.invoke('music:setCat', pickedImages, v === '-' ? null : v); toast({ kind: 'ok', title: v === '-' ? 'Categoria de música removida' : 'Categoria de música aplicada', message: `${pickedImages.length} imagem(ns).` }); }}>
-              <option value="">♪ Categoria de música…</option>
-              {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              <option value="-">Sem categoria</option>
-            </select>
             <span className="grow" />
             <Btn className="sm ghost" onClick={() => setSel(new Set(shown.map((i) => i.path)))}><CheckSquare size={14} /> Todas</Btn>
             <Btn className="sm ghost" onClick={() => setSel(new Set())}><X size={14} /> Limpar</Btn>

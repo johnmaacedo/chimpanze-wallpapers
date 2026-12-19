@@ -35,7 +35,7 @@ export interface GlobalCfg {
 export interface SchedState { monitors: Record<string, { nextAt: number; occluded: boolean; error: string; busy: boolean; historySize: number }>; globalPaused: boolean; now: number }
 export interface AppState {
   version: string; platform: string; raisedDesktop: boolean; depthModel?: boolean; monitors: Monitor[]; offline: OfflineMonitor[];
-  config: { global: GlobalCfg; monitors: Record<string, MonitorCfg>; images?: Record<string, { depth?: false; cut?: number; look?: Record<string, any>; fix?: number; music?: { id: string; title: string; channel?: string; length?: string }; musicCat?: string; safe?: 'show' | 'hide' }>; migratedFrom?: string };
+  config: { global: GlobalCfg; monitors: Record<string, MonitorCfg>; images?: Record<string, { depth?: boolean; cut?: number; look?: Record<string, any>; fix?: number; safe?: 'show' | 'hide' }>; migratedFrom?: string };
   scheduler: SchedState; compact: boolean; tools: { upscaler: boolean; models: string[] };
   logFile: string | null; migratedFrom: string | null;
   /** Nudity detector of the safe mode: installed, and the background check in progress. */

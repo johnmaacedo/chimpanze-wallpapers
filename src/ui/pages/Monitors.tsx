@@ -6,7 +6,6 @@ import { MonitorStage, useCountdown } from '../components/MonitorStage';
 import { Btn, Segmented, SwitchRow, Toggle } from '../components/controls';
 import { DepthImageControls } from '../components/DepthImage';
 import { TransitionPreview } from '../components/TransitionPreview';
-import { MusicBar } from '../components/Music';
 import { SafeModePanel } from '../components/SafeMode';
 
 const PRESETS = [
@@ -41,7 +40,6 @@ export function MonitorsPage({ selected, setSelected }: { selected: string | nul
       </div>
 
       <MonitorStage selected={selected} onSelect={setSelected} />
-      <MusicBar />
 
       <AnimatePresence mode="wait">
         {selected && (
@@ -226,10 +224,10 @@ function MonitorPanel({ id, toastErr }: { id: string; toastErr: (m: string) => v
         <div className={`panel depth-panel ${parOn ? 'live' : ''}`}>
           <div className="depth-head">
             <div>
-              <h3 style={{ margin: 0 }}><Layers3 size={16} className="h-ico" /> Profundidade 3D</h3>
+              <h3 style={{ margin: 0 }}><Layers3 size={16} className="h-ico" /> Profundidade 3D em todos</h3>
               <span className="muted small">
                 {state!.depthModel
-                  ? 'Separa os personagens do fundo e passeia com uma câmera em loop pela cena. Vale para todos os monitores.'
+                  ? 'Separa os personagens do fundo e passeia com uma câmera em loop pela cena. Desligada por padrão: ligue aqui para todos os wallpapers, ou só em alguns pelo botão "3D nesta imagem". Usa mais a placa de vídeo.'
                   : 'Falta o modelo de profundidade (resources/models). Reinstale o app para usar.'}
               </span>
             </div>

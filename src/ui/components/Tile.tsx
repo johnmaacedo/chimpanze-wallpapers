@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState } from 'react';
-import { Film, Sparkles, BoxSelect, Scissors, Check, SlidersHorizontal, Music2, ShieldQuestion, ShieldOff } from 'lucide-react';
+import { Film, Sparkles, BoxSelect, Scissors, Check, SlidersHorizontal, ShieldQuestion, ShieldOff } from 'lucide-react';
 import { useThumb, mediaUrl, type MediaItem, type AppState } from '../api';
 
 type ImageCfg = NonNullable<AppState['config']['images']>[string];
@@ -47,10 +47,9 @@ export const Tile = memo(function Tile({ item, onOpen, current, index, selected,
         {item.upscaled && <span className="badge k4"><Sparkles size={10} /> 4K</span>}
         {item.edited && <span className="badge ed">Editado</span>}
         {dimg?.depth === false && <span className="badge d3off" title="Profundidade 3D desligada nesta imagem"><BoxSelect size={10} /> 3D off</span>}
+        {dimg?.depth === true && <span className="badge look" title="Profundidade 3D ligada nesta imagem"><BoxSelect size={10} /> 3D</span>}
         {dimg?.cut ? <span className="badge cutn" title="Recorte refeito"><Scissors size={10} /> Recorte {dimg.cut}</span> : null}
         {dimg?.look && <span className="badge look" title="Tem ajustes próprios de movimento"><SlidersHorizontal size={10} /> Próprio</span>}
-        {!dimg?.music && dimg?.musicCat && <span className="badge look" title="Tem categoria de música"><Music2 size={10} /></span>}
-        {dimg?.music && <span className="badge look" title={`Música: ${dimg.music.title}`}><Music2 size={10} /></span>}
         {item.safe === 'pending' && <span className="badge safe" title="O modo seguro ainda está verificando esta imagem"><ShieldQuestion size={10} /> Verificando</span>}
         {item.safe === 'hidden' && <span className="badge safe" title="Escondida pelo modo seguro"><ShieldOff size={10} /> Escondida</span>}
         {animated && <span className="badge anim"><Film size={10} /> {item.type === 'gif' ? 'GIF' : 'Vídeo'}</span>}
