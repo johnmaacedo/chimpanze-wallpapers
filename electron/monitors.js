@@ -58,7 +58,7 @@ class MonitorManager extends EventEmitter {
     if (this._scanning) return this.monitors;
     this._scanning = true;
     try {
-      const raw = platform.listMonitors();
+      const raw = this.dedupe(platform.listMonitors());
       const displays = screen.getAllDisplays();
       const primary = screen.getPrimaryDisplay();
       const list = raw.map((m) => {
@@ -78,7 +78,8 @@ class MonitorManager extends EventEmitter {
           model: code ? code.product : '',
         };
       });
-      list.sort((a, b) => (a.rect.x - b.rect.x) || (a.rect.y - b.rect.y));
+      // Ties broken by id: the order (and so the numbers) never flips between two scans.
+      list.sort((a, b) => (a.rect.x - b.rect.x) || (a.rect.y - b.rect.y) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
       list.forEach((m, i) => {
         m.index = i + 1;
         m.name = m.label || (m.brand ? `${m.brand} ${m.model}`.trim() : `Monitor ${m.index}`);
@@ -103,6 +104,21 @@ class MonitorManager extends EventEmitter {
       this._scanning = false;
     }
     return this.monitors;
+  }
+
+  /**
+   * Windows can list the same screen twice under the same device path. Each copy became a
+   * "monitor" (4 for 2 screens), and the copies kept swapping numbers between scans, so every
+   * 3 s the app re-detected, saved the config and rebuilt the tray menu. One entry per path.
+   */
+  dedupe(raw) {
+    const seen = new Map();
+    for (const m of raw) if (m && m.id && !seen.has(m.id)) seen.set(m.id, m);
+    if (seen.size !== raw.length && !this._dupWarned) {
+      this._dupWarned = true;
+      log.info('monitores: o Windows listou', raw.length, 'entradas para', seen.size, 'monitor(es); cópias ignoradas');
+    }
+    return [...seen.values()];
   }
 
   get(id) { return this.monitors.find((m) => m.id === id) || null; }
