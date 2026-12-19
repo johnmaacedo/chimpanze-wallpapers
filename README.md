@@ -30,7 +30,6 @@ Found a picture you love on the internet but it is the wrong size, blurry or has
 - **Living wallpapers:** 2.5D parallax depth with a moving camera, characters cut out from the background, and faces that never warp. Off by default: switch it on in Monitors.
 - **Per monitor:** each screen has its own folder, timer and one of **75 GPU transitions**.
 - **Gallery:** saved folders, subfolders, drag and drop from Explorer, move, delete and send to a monitor.
-- **Theme music:** pick a YouTube song (or a random playlist by category) for each wallpaper.
 - Light, dark and cocoa themes; global keyboard shortcuts; runs from the system tray using little RAM and GPU.
 
 ### Requirements
@@ -51,9 +50,8 @@ Optional features and what they need:
 | Magic click (select an object with one click) | any PC | 111 MB |
 | **Local expansion** (no cloud, no censorship) | NVIDIA with **12 GB VRAM**, ~12 GB of disk | inside the app |
 | Expand/edit with ChatGPT (alternative) | ChatGPT desktop app (Microsoft Store) | — |
-| Wallpaper theme music | Internet; a YouTube account is optional (Premium removes ads) | — |
 
-The installer shows these requirements and lets you choose which packages to download. Anything you skip can be downloaded later in **Settings → AI features**. Internet is only needed to download these packages and for the music.
+The installer shows these requirements and lets you choose which packages to download. Anything you skip can be downloaded later in **Settings → AI features**. Internet is only needed to download these packages.
 
 ### Install
 1. Download `Chimpanze-Wallpapers-Setup-1.9.0.exe` from **[Releases](../../releases/latest)**.
@@ -72,7 +70,6 @@ Achou uma imagem linda na internet, mas ela está no tamanho errado, borrada ou 
 - **Wallpapers vivos:** profundidade 3D (parallax) com câmera em movimento, personagens recortados do fundo, e rostos que nunca entortam. Vem desligada: ligue na página Monitores.
 - **Por monitor:** cada tela com pasta, timer e uma das **75 transições em GPU**.
 - **Galeria:** pastas salvas, subpastas, arrastar do Explorer, mover, excluir e mandar para um monitor.
-- **Música-tema:** escolha uma música do YouTube (ou uma lista aleatória por categoria) para cada wallpaper.
 - Temas claro, escuro e marrom; atalhos de teclado globais; fica na bandeja usando pouca RAM e GPU.
 
 ### Requisitos
@@ -93,9 +90,8 @@ Recursos opcionais e o que cada um precisa:
 | Clique mágico (seleciona um objeto com um clique) | qualquer PC | 111 MB |
 | **Expansão local** (sem nuvem, sem censura) | NVIDIA com **12 GB de vídeo**, ~12 GB de disco | dentro do app |
 | Expandir/editar pelo ChatGPT (alternativa) | App do ChatGPT para Windows (Microsoft Store) | — |
-| Música-tema dos wallpapers | Internet; conta do YouTube opcional (o Premium tira os anúncios) | — |
 
-O instalador mostra esses requisitos e deixa você escolher quais pacotes baixar. O que você desmarcar pode ser baixado depois em **Ajustes → Recursos de IA**. A internet só é usada para baixar esses pacotes e para a música.
+O instalador mostra esses requisitos e deixa você escolher quais pacotes baixar. O que você desmarcar pode ser baixado depois em **Ajustes → Recursos de IA**. A internet só é usada para baixar esses pacotes.
 
 ### Instalar
 1. Baixe o `Chimpanze-Wallpapers-Setup-1.9.0.exe` na página **[Releases](../../releases/latest)**.

@@ -588,9 +588,11 @@ export class Engine {
   /** When the last frame was drawn (the idle animations are capped at ~60 fps). */
   private lastDrawn = 0;
   private capTimer: any = 0;
-  /** Minimum time between frames during transitions too (0 = the monitor's full rate). The small
-   *  preview in the app sets ~60 fps: drawing it at 300 Hz kept the GPU at 80%. */
-  maxFrameMs = 0;
+  /** Minimum time between frames during transitions (~120 fps). At the monitor's full rate
+   *  (300 Hz on some screens) every change kept the GPU driver busy at 1+ CPU core for seconds,
+   *  with 8 motion-blur samples per pixel; past ~120 fps the movement looks the same.
+   *  The small preview in the app sets ~60 fps. */
+  maxFrameMs = 1000 / 120 - 1;
 
   kick() {
     if (!this.raf) this.raf = requestAnimationFrame((t) => this.frame(t));
@@ -675,7 +677,7 @@ export class Engine {
     const transitioning = this.transition !== 'idle';
     // The slow camera loop and Ken Burns run at most ~60 frames a second: on a 300 Hz
     // monitor drawing every refresh kept the GPU busy for nothing (the movement looks the same).
-    // Transitions are short and drawn at the monitor's full rate.
+    // Transitions are capped at ~120 fps (maxFrameMs).
     const par3d = this.parAmt > 0.001 && !!((this.to.depthTex && !this.to.parOff) || (this.from && this.from.depthTex && !this.from.parOff));
     const minGap = transitioning ? this.maxFrameMs : par3d ? PAR_FRAME_MS : IDLE_FRAME_MS;
     if (minGap > 0 && this.firstFrameSent && !this.paused && now - this.lastDrawn < minGap) {

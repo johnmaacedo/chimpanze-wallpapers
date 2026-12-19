@@ -2658,27 +2658,7 @@ input[type="range"]:active::-webkit-slider-thumb { transform: scale(1.22); box-s
 .cut-keys { display: grid; gap: 4px; padding: 10px; border-radius: 12px; background: rgb(from var(--tint) r g b / 0.05); }
 .cut-keys b { color: var(--ink); }
 
-/* --- wallpaper music -------------------------------------------------------- */
-.music-bar { display: flex; align-items: center; gap: 12px; margin-top: 14px; padding: 10px 14px; border-radius: 18px; background: var(--glass-1), rgb(from var(--cocoa-1) r g b / 0.7); box-shadow: var(--edge); }
-.music-bar .ico { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; flex: none; color: var(--muted); background: rgb(from var(--tint) r g b / 0.08); }
-.music-bar.on .ico { color: var(--lilac); background: rgb(from var(--lilac) r g b / 0.16); }
-.music-bar b { font-size: 13px; }
-.music-bar .vol { display: flex; align-items: center; gap: 8px; font-size: 11.5px; font-weight: 700; color: var(--ink-2); font-variant-numeric: tabular-nums; }
-.music-bar .vol input { width: 120px; }
-.track { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--line); }
-.track.on { box-shadow: inset 0 0 0 1px rgb(from var(--mango) r g b / 0.6); background: rgb(from var(--mango) r g b / 0.08); }
-.track .g { flex: 1; min-width: 0; display: grid; }
-.track .g b { font-size: 12.5px; }
-.track .g small { color: var(--muted); font-size: 11px; }
 
-.music-cats .mc-body { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 0; min-height: 0; flex: 1; }
-.mc-list { display: grid; align-content: start; gap: 4px; padding: 12px; border-right: 1px solid var(--line); overflow-y: auto; }
-.mc-item { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; text-align: left; font-weight: 650; color: var(--ink-2); }
-.mc-item small { color: var(--muted); }
-.mc-item:hover { background: rgb(from var(--tint) r g b / 0.07); }
-.mc-item.on { background: rgb(from var(--mango) r g b / 0.16); color: var(--ink); }
-.mc-edit { display: grid; align-content: start; gap: 8px; padding: 14px 18px 18px; overflow-y: auto; }
-.mc-edit .label { font-size: 12px; font-weight: 700; color: var(--ink-2); margin-top: 4px; }
 .select.sm { height: 30px; padding: 0 8px; font-size: 12px; border-radius: 9px; max-width: 190px; }
 
 /* --- disconnected monitors, kept off the stage ------------------------------- */
@@ -2712,17 +2692,6 @@ input[type="range"]:active::-webkit-slider-thumb { transform: scale(1.22); box-s
 /* Save buttons always visible at the bottom of the result panel (they used to scroll out of view). */
 .cg-foot { position: sticky; bottom: -18px; margin: 0 -18px -18px; padding: 12px 18px 18px; display: grid; gap: 8px; background: linear-gradient(180deg, transparent, var(--cocoa-1) 22%); z-index: 2; }
 
-/* --- music player strip -------------------------------------------------------- */
-.music-wrap { margin-top: 14px; border-radius: 18px; background: var(--glass-1), rgb(from var(--cocoa-1) r g b / 0.7); box-shadow: var(--edge); }
-.music-wrap .music-bar { margin-top: 0; background: none; box-shadow: none; }
-.music-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 0 14px 12px 58px; }
-.music-src { display: flex; align-items: center; gap: 8px; }
-.seg.mini button { padding: 4px 10px; font-size: 12px; }
-.music-player { display: flex; align-items: center; gap: 8px; flex: 1 1 320px; min-width: 260px; }
-.music-player input[type=range] { flex: 1; }
-.music-player .tm { font-size: 11.5px; font-variant-numeric: tabular-nums; color: var(--ink-2); min-width: 38px; text-align: center; }
-.acct { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 650; }
-.acct.ok { color: var(--mint); }
 
 /* --- Galeria: folders ---------------------------------------------------------- */
 .folder-tab.add { color: var(--mango); border-style: dashed; }
