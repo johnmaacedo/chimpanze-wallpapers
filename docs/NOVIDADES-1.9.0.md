@@ -8,6 +8,7 @@
 - O estado do app é enviado para a janela uma vez só, mesmo quando várias coisas mudam juntas, e nada é calculado com a janela fechada na bandeja.
 - A IA de profundidade só roda quando o efeito 3D está ligado. Com ele desligado, nenhum modelo de IA é aberto na inicialização.
 - A música do wallpaper toca com o vídeo do YouTube na menor qualidade enquanto o tocador está escondido (só o som importa), o que economiza CPU, GPU e memória.
+- Corrigido: o Windows entregava cada tela duas vezes, então o app contava o dobro de monitores e refazia a detecção, salvava as configurações e recriava o menu da bandeja a cada 3 segundos.
 - As verificações de IA em segundo plano (modo seguro e profundidade) rodam em prioridade baixa, então jogos e a área de trabalho não engasgam.
 
 ### Janela e páginas
