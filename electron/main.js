@@ -81,6 +81,7 @@ function broadcast(channel, payload) {
 async function boot() {
   log.init(path.join(app.getPath('userData'), 'logs'));
   log.info('iniciando', app.getVersion(), process.platform, process.versions.electron, STARTUP ? '(login)' : '');
+  for (const ms of [3000, 15000]) setTimeout(calmGpuProcess, ms).unref?.();
 
   platform = require('./platform');
   library = require('./library');
@@ -521,6 +522,22 @@ function quit() {
   app.quit();
 }
 
+// Chromium runs its GPU process at "above normal" priority. A wallpaper app must never win the
+// processor over what the person is doing: its GPU process goes back to normal priority
+// (checked again when Chromium restarts it).
+let gpuPid = 0;
+function calmGpuProcess() {
+  if (process.platform !== 'win32') return;
+  try {
+    const gpu = app.getAppMetrics().find((m) => m.type === 'GPU');
+    if (!gpu || gpu.pid === gpuPid) return;
+    require('os').setPriority(gpu.pid, require('os').constants.priority.PRIORITY_NORMAL);
+    gpuPid = gpu.pid;
+    log.info('gpu: prioridade normal', gpu.pid);
+  } catch (err) { log.warn('gpu: prioridade', String(err && err.message || err)); }
+}
+app.on('gpu-info-update', calmGpuProcess);
+app.on('child-process-gone', (_e, d) => { if (d.type === 'GPU') { gpuPid = 0; setTimeout(calmGpuProcess, 3000); } });
 app.on('child-process-gone', (_e, d) => { if (d.reason !== 'clean-exit' && d.reason !== 'killed') log.error('processo caiu', d.type, d.name || '', d.reason, 'código', d.exitCode); });
 
 app.on('before-quit', () => {
