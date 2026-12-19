@@ -22,7 +22,14 @@ const LEVELS = ['suggestive', 'explicit'];
 const CUT = 0.5;
 
 const modelPath = () => require('../models').modelPath(MODEL);
-const exists = () => fs.existsSync(modelPath());
+// Asked for every picture of every list: a positive answer is kept for a few seconds.
+let existsAt = 0;
+const exists = () => {
+  if (Date.now() - existsAt < 10000) return true;
+  const ok = fs.existsSync(modelPath());
+  existsAt = ok ? Date.now() : 0;
+  return ok;
+};
 const cacheFile = () => path.join(app.getPath('userData'), 'nsfw-cache.json');
 
 const events = new EventEmitter();
@@ -45,7 +52,9 @@ function load() {
 function save() {
   dirty = true;
   if (saveTimer) return;
-  saveTimer = setTimeout(saveNow, 3000);
+  // While a folder is being checked the answers come every second or so: writing the whole
+  // cache each time cost the main process more than the check itself.
+  saveTimer = setTimeout(saveNow, queue.length ? 15000 : 3000);
 }
 function saveNow() {
   clearTimeout(saveTimer); saveTimer = null;
@@ -61,10 +70,42 @@ function saveNow() {
   } catch (err) { log.warn('modo seguro: não consegui salvar o cache', err.message); }
 }
 
+// Size and date of each picture, as the folder listing just read them (media:list stats every
+// file anyway). Lists and the safe mode switch then decide every picture without touching the
+// disk again; a picture nobody listed is stat'ed once and kept for a minute.
+const stats = new Map(); // resolved lower-case path -> { size, mtime, at, listed }
+const STAT_MS = 60000;
+const norm = (file) => path.resolve(String(file)).toLowerCase();
+
+/** Tells the cache the size/date of pictures that were just listed (no disk access later). */
+function noteStats(items) {
+  const now = Date.now();
+  for (const it of items) if (it && it.path && it.size) stats.set(norm(it.path), { size: it.size, mtime: it.mtime, at: now, listed: true });
+  if (stats.size > MAX_CACHE * 2) { for (const k of stats.keys()) { stats.delete(k); if (stats.size <= MAX_CACHE) break; } }
+}
+
 function keyFor(file) {
-  let st;
-  try { st = fs.statSync(file); } catch (_) { return null; }
-  return `${path.resolve(file).toLowerCase()}|${st.size}|${Math.round(st.mtimeMs)}`;
+  const p = norm(file);
+  let st = stats.get(p);
+  if (!st || (!st.listed && Date.now() - st.at > STAT_MS)) {
+    let s;
+    try { s = fs.statSync(file); } catch (_) { stats.delete(p); return null; }
+    st = { size: s.size, mtime: s.mtimeMs, at: Date.now(), listed: false };
+    stats.set(p, st);
+  }
+  return `${p}|${st.size}|${Math.round(st.mtime)}`;
+}
+
+/** Same as keyFor, without blocking (for the background scan of whole folders). */
+async function keyForAsync(file) {
+  const p = norm(file);
+  const st = stats.get(p);
+  if (st && (st.listed || Date.now() - st.at <= STAT_MS)) return `${p}|${st.size}|${Math.round(st.mtime)}`;
+  try {
+    const s = await fs.promises.stat(file);
+    stats.set(p, { size: s.size, mtime: s.mtimeMs, at: Date.now(), listed: false });
+    return `${p}|${s.size}|${Math.round(s.mtimeMs)}`;
+  } catch (_) { return null; }
 }
 
 const checkable = (file) => /\.(jpe?g|jfif|png|webp|bmp|avif|gif)$/i.test(String(file || ''));
@@ -125,8 +166,8 @@ let busy = false;
 const scan = { total: 0, done: 0 };
 let sinceRefresh = 0;
 
-function enqueue(file, urgent) {
-  const key = keyFor(file);
+function enqueue(file, urgent, knownKey) {
+  const key = knownKey || keyFor(file);
   if (!key) return Promise.resolve(undefined);
   const known = load().get(key);
   if (known !== undefined) return Promise.resolve(known);
@@ -159,7 +200,7 @@ async function pump() {
         score = [p[0], p[3]];
         if (p[0] < CUT) log.info('modo seguro:', path.basename(e.file), `neutro ${p[0]} leve ${p[1]} médio ${p[2]} alto ${p[3]}`, `${r.ms} ms`);
       } catch (err) {
-        if (!exists()) { score = undefined; } else {
+        if (!fs.existsSync(modelPath())) { existsAt = 0; score = undefined; } else {
           score = -1;
           log.warn('modo seguro: não consegui verificar', path.basename(e.file), err.message);
         }
@@ -184,15 +225,40 @@ function score(file) {
   return enqueue(file, true);
 }
 
-/** Checks every not-yet-checked picture of a list in the background. */
-function scanFiles(files) {
+/**
+ * Checks every not-yet-checked picture of a list in the background. Asynchronous and in small
+ * slices, so even a collection of thousands never holds up the main process.
+ */
+async function scanFiles(files) {
   if (!exists()) return 0;
+  load();
   let n = 0;
-  for (const f of files) {
-    if (!checkable(f) || cached(f) !== undefined) continue;
-    enqueue(f, false);
+  const list = files.filter(checkable);
+  for (let i = 0; i < list.length; i += 200) {
+    const keys = await Promise.all(list.slice(i, i + 200).map((f) => keyForAsync(f)));
+    for (let j = 0; j < keys.length; j++) {
+      const k = keys[j];
+      if (!k || cache.has(k) || queued.has(k)) continue;
+      enqueue(list[i + j], false, k);
+      n++;
+    }
+    if (i + 200 < list.length) await new Promise((r) => setImmediate(r));
+  }
+  if (n) events.emit('progress', status());
+  return n;
+}
+
+/** Safe mode switched off: the background check of whole folders stops (urgent checks stay). */
+function cancelBackground() {
+  let n = 0;
+  for (let i = queue.length - 1; i >= 0; i--) {
+    const e = queue[i];
+    if (!e.bg || e.waiters.length) continue;
+    queue.splice(i, 1);
+    queued.delete(e.key);
     n++;
   }
+  scan.total = 0; scan.done = 0;
   if (n) events.emit('progress', status());
   return n;
 }
@@ -216,4 +282,4 @@ function verdict(file, level, override) {
   return (level === 'explicit' ? high >= CUT : neutral < CUT) ? 'hidden' : 'ok';
 }
 
-module.exports = { MODEL, LEVELS, exists, cached, score, scanFiles, verdict, status, checkable, release, saveNow, events };
+module.exports = { MODEL, LEVELS, exists, cached, score, scanFiles, noteStats, cancelBackground, verdict, status, checkable, release, saveNow, events };

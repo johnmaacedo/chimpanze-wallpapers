@@ -94,7 +94,7 @@ button {
     radial-gradient(900px 500px at -10% 110%, #b9a6ff12, transparent 60%),
     var(--cocoa-1);
   border: 1px solid var(--line-2);
-  border-radius: 14px;
+  border-radius: 8px; /* the window itself is opaque; Windows 11 rounds it to the same 8 px */
   grid-template-rows: 44px 1fr;
   grid-template-columns: 220px 1fr;
   display: grid;
@@ -1346,8 +1346,8 @@ ol.steps li + li {
 }
 .compact-shell {
   border: 1px solid var(--line-2);
-  background: rgb(from var(--cocoa-1) r g b / 0.922);
-  border-radius: 18px;
+  background: var(--cocoa-1);
+  border-radius: 8px;
   flex-direction: column;
   display: flex;
   position: absolute;
@@ -2251,13 +2251,6 @@ input[type="range"]:active::-webkit-slider-thumb { transform: scale(1.22); box-s
 .badge.cutn { background: color-mix(in srgb, var(--mango) 25%, rgb(from var(--shadow) r g b / calc(0.667 * var(--shadow-k)))); color: var(--mango); }
 .spin { animation: cw-spin 0.9s linear infinite; }
 @keyframes cw-spin { to { transform: rotate(360deg); } }
-.blink-row { display: flex; align-items: center; gap: 12px; margin-top: 14px; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--cocoa-2); position: relative; transition: border-color 0.25s, background 0.25s; }
-.blink-row.on { border-color: color-mix(in srgb, var(--mango) 45%, transparent); background: color-mix(in srgb, var(--mango) 9%, transparent); }
-.blink-row .blink-ico { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; flex: none; color: var(--ink-2); background: rgba(255, 255, 255, 0.05); transition: color 0.25s, background 0.25s; }
-.blink-row.on .blink-ico { color: var(--mango); background: color-mix(in srgb, var(--mango) 16%, transparent); }
-.blink-row .txt { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }
-.blink-row .txt b { font-size: 13.5px; }
-.blink-row .txt span { color: var(--muted); font-size: 12px; line-height: 1.4; }
 .depth-body { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; position: relative; transition: opacity 0.3s; }
 .depth-body.off { opacity: 0.4; pointer-events: none; filter: saturate(0.4); }
 .depth-body > .label { color: var(--ink-2); font-size: 12.5px; font-weight: 650; }
@@ -2533,18 +2526,12 @@ input[type="range"]:active::-webkit-slider-thumb { transform: scale(1.22); box-s
 
 /* --- fluid motion (macOS feel) ------------------------------------------- */
 .page-pane { position: absolute; inset: 0; }
-/* Each block of a page rises into place one after the other. */
-@keyframes rise { from { opacity: 0; transform: translateY(14px) scale(0.99); } }
-.page > *, .editor-page > * { animation: rise 0.5s cubic-bezier(0.2, 0.9, 0.25, 1) backwards; }
-.page > :nth-child(2), .editor-page > :nth-child(2) { animation-delay: 0.05s; }
-.page > :nth-child(3) { animation-delay: 0.1s; }
-.page > :nth-child(4) { animation-delay: 0.15s; }
-.page > :nth-child(n + 5) { animation-delay: 0.2s; }
-/* Maximize / restore: the content eases into its new size instead of snapping. */
-@keyframes settle { from { opacity: 0.55; transform: scale(0.982); } }
-.app-shell.settle-a .main, .app-shell.settle-a .nav { animation: settle 0.42s cubic-bezier(0.2, 0.9, 0.25, 1); }
-@keyframes settle2 { from { opacity: 0.55; transform: scale(0.982); } }
-.app-shell.settle-b .main, .app-shell.settle-b .nav { animation: settle2 0.42s cubic-bezier(0.2, 0.9, 0.25, 1); }
+/* The page coming in slides a little from the side of the menu it came from (CSS only). */
+@keyframes pane-in-r { from { opacity: 0; transform: translateX(28px); } }
+@keyframes pane-in-l { from { opacity: 0; transform: translateX(-28px); } }
+.page-pane.pane-in-r { animation: pane-in-r 0.26s cubic-bezier(0.2, 0.9, 0.25, 1); }
+.page-pane.pane-in-l { animation: pane-in-l 0.26s cubic-bezier(0.2, 0.9, 0.25, 1); }
+@media (prefers-reduced-motion: reduce) { .page-pane.pane-in-r, .page-pane.pane-in-l { animation-duration: 0.01s; } }
 /* Small plain buttons answer the press too. */
 .tb-btn, .zv-tools button, .chip-t, .chipbtn, .tile, .lay { transition: transform 0.22s cubic-bezier(0.2, 0.9, 0.25, 1.15), background 0.2s, color 0.2s, box-shadow 0.25s; }
 .tb-btn:active, .zv-tools button:active, .chip-t:active, .chipbtn:active { transform: scale(0.9); }

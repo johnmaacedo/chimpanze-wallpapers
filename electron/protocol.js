@@ -27,9 +27,12 @@ function mediaUrl(file) {
   return 'cwp://media/' + encodeURIComponent(file);
 }
 
-function fileResponse(file, request, extraHeaders = {}) {
+// Everything here is asynchronous: a 4K wallpaper or a gallery full of thumbnails used to be
+// read with readFileSync on the main process, which froze the tray, the shortcuts and the IPC
+// (the "engasgos") for as long as the disk took.
+async function fileResponse(file, request, extraHeaders = {}) {
   let st;
-  try { st = fs.statSync(file); } catch (_) { return new Response('Not found', { status: 404 }); }
+  try { st = await fs.promises.stat(file); } catch (_) { return new Response('Not found', { status: 404 }); }
   if (!st.isFile()) return new Response('Not found', { status: 404 });
   const type = MIME[path.extname(file).toLowerCase()] || 'application/octet-stream';
   const headers = Object.assign({
@@ -56,13 +59,13 @@ function fileResponse(file, request, extraHeaders = {}) {
   }
   // Small files: send the whole buffer (simplest, most robust path).
   if (st.size < 32 * 1024 * 1024) {
-    return new Response(fs.readFileSync(file), { status: 200, headers });
+    try { return new Response(await fs.promises.readFile(file), { status: 200, headers }); } catch (_) { return new Response('Not found', { status: 404 }); }
   }
   return new Response(Readable.toWeb(fs.createReadStream(file)), { status: 200, headers });
 }
 
 function handle(distDir) {
-  protocol.handle('cwp', (request) => { try { return route(request); } catch (e) { console.error('PROTO ERR', e); return new Response('err', { status: 500 }); } });
+  protocol.handle('cwp', async (request) => { try { return await route(request); } catch (e) { console.error('PROTO ERR', e); return new Response('err', { status: 500 }); } });
   function route(request) {
     const url = new URL(request.url);
     if (url.host === 'media') {

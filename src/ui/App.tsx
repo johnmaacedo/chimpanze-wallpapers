@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Activity, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import { GLIDE, SNAP } from './motion';
 import { Logo } from './components/Logo';
@@ -9,10 +9,16 @@ import {
 import { safeShortcut } from './components/SafeMode';
 import { api, StoreCtx, useStore, useStoreValue, useThumb, folderName, type Toast } from './api';
 import { MonitorsPage } from './pages/Monitors';
-import { GalleryPage } from './pages/Gallery';
-import { EditorPage } from './pages/Editor';
-import { UpscalePage } from './pages/Upscale';
-import { SettingsPage } from './pages/Settings';
+// The other pages load the first time they are opened (faster start, less memory up front).
+const GalleryPage = lazy(() => import('./pages/Gallery').then((m) => ({ default: m.GalleryPage })));
+const EditorPage = lazy(() => import('./pages/Editor').then((m) => ({ default: m.EditorPage })));
+const UpscalePage = lazy(() => import('./pages/Upscale').then((m) => ({ default: m.UpscalePage })));
+const SettingsPage = lazy(() => import('./pages/Settings').then((m) => ({ default: m.SettingsPage })));
+// …and are fetched quietly once the window is idle, so the first click on them is instant too.
+if (typeof window !== 'undefined') {
+  const warm = () => { import('./pages/Gallery'); import('./pages/Upscale'); import('./pages/Editor'); import('./pages/Settings'); };
+  setTimeout(() => ((window as any).requestIdleCallback ? (window as any).requestIdleCallback(warm, { timeout: 4000 }) : warm()), 1500);
+}
 import { Btn } from './components/controls';
 import { useCountdown } from './components/MonitorStage';
 import { ChatGptResult } from './components/ChatGptResult';
@@ -36,9 +42,13 @@ function Shell() {
   // Pages slide in the direction of the menu (down the list = from the right), like macOS panes.
   const ORDER: Page[] = ['monitors', 'gallery', 'editor', 'upscale', 'settings'];
   const [dir, setDir] = useState(1);
-  const setPage = (p: Page) => { setDir(ORDER.indexOf(p) >= ORDER.indexOf(page) ? 1 : -1); setPageRaw(p); };
-  /** Flips on every maximize/restore so the content replays its "settle" animation. */
-  const [settle, setSettle] = useState(0);
+  /** Pages opened once stay alive (hidden) so coming back is instant and keeps the scroll. */
+  const [visited, setVisited] = useState<Set<Page>>(() => new Set(['monitors']));
+  const setPage = (p: Page) => {
+    setDir(ORDER.indexOf(p) >= ORDER.indexOf(page) ? 1 : -1);
+    setPageRaw(p);
+    setVisited((v) => (v.has(p) ? v : new Set(v).add(p)));
+  };
   const [selected, setSelected] = useState<string | null>(null);
   const [compact, setCompact] = useState(false);
   const [maximized, setMaximized] = useState(false);
@@ -54,7 +64,7 @@ function Shell() {
   useEffect(() => {
     return api.on('window', (w: any) => {
       if ('compact' in w) setCompact(!!w.compact);
-      if ('maximized' in w) { setMaximized(!!w.maximized); setSettle((n) => n + 1); }
+      if ('maximized' in w) setMaximized(!!w.maximized);
       if (w.shown) setLeaving(null);
     });
   }, []);
@@ -100,12 +110,15 @@ function Shell() {
   }, []);
   useEffect(() => { api.invoke('win:opacity', peek ? 0.06 : opacityRef.current); }, [peek]);
 
+  // The window is a normal (opaque) Windows window: minimizing uses Windows' own animation,
+  // closing to the tray fades the content out quickly first.
   const leave = (kind: 'hide' | 'min') => {
+    if (kind === 'min') { api.invoke('win:minimize'); return; }
     setLeaving(kind);
     setTimeout(() => {
-      api.invoke(kind === 'hide' ? 'win:hide' : 'win:minimize');
+      api.invoke('win:hide');
       setTimeout(() => setLeaving(null), 400);
-    }, kind === 'min' ? 260 : 200);
+    }, 140);
   };
   const toggleCompact = () => api.invoke('win:compact', !compact).then((v) => setCompact(!!v));
 
@@ -126,12 +139,10 @@ function Shell() {
 
   return (
     <motion.div
-      className={`app-shell ${maximized ? 'maximized' : ''} ${settle ? (settle % 2 ? 'settle-a' : 'settle-b') : ''}`}
-      style={{ transformOrigin: '50% 100%' }}
-      initial={{ opacity: 0, scale: 0.94, y: 18 }}
-      // Minimizing shrinks the window down towards the taskbar; closing just eases it away.
-      animate={leaving ? (leaving === 'min' ? { opacity: 0, scale: 0.5, y: 140 } : { opacity: 0, scale: 0.95, y: 10 }) : { opacity: 1, scale: 1, y: 0 }}
-      transition={leaving ? { duration: leaving === 'min' ? 0.26 : 0.2, ease: [0.4, 0, 0.9, 0.6] } : GLIDE}
+      className={`app-shell ${maximized ? 'maximized' : ''}`}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: leaving ? 0 : 1 }}
+      transition={{ duration: leaving ? 0.14 : 0.22, ease: 'easeOut' }}
     >
       <div className="titlebar">
         <div className="brand"><Logo size={24} />Chimpanzé Wallpapers</div>
@@ -167,22 +178,13 @@ function Shell() {
       </nav>
 
       <main className="main">
-        <AnimatePresence custom={dir} initial={false}>
-          <motion.div key={page} className="page-pane" custom={dir}
-            variants={{
-              enter: (d: number) => ({ opacity: 0, x: d * 44, scale: 0.985 }),
-              show: { opacity: 1, x: 0, scale: 1 },
-              exit: (d: number) => ({ opacity: 0, x: d * -44, scale: 0.985, pointerEvents: 'none' as const }),
-            }}
-            initial="enter" animate="show" exit="exit"
-            transition={{ ...GLIDE, opacity: { duration: 0.18, ease: 'easeOut' } }}>
-            {page === 'monitors' && <MonitorsPage selected={selected} setSelected={setSelected} />}
-            {page === 'gallery' && <GalleryPage onEdit={(p, tool) => { setEditImage(p); setEditTool(tool || null); setEditFrom('gallery'); setPage('editor'); }} />}
-            {page === 'editor' && <EditorPage initialPath={editImage} initialTool={editTool} clearInitial={() => { setEditImage(null); setEditTool(null); }} onBack={editFrom === 'gallery' ? () => { setEditFrom(null); setPage('gallery'); } : undefined} />}
-            {page === 'upscale' && <UpscalePage initialFile={upFile} clearInitial={() => setUpFile(null)} />}
-            {page === 'settings' && <SettingsPage />}
-          </motion.div>
-        </AnimatePresence>
+        <Suspense fallback={null}>
+          <Pane id="monitors" page={page} visited={visited} dir={dir}><MonitorsPage selected={selected} setSelected={setSelected} /></Pane>
+          <Pane id="gallery" page={page} visited={visited} dir={dir}><GalleryPage onEdit={(p, tool) => { setEditImage(p); setEditTool(tool || null); setEditFrom('gallery'); setPage('editor'); }} /></Pane>
+          <Pane id="editor" page={page} visited={visited} dir={dir} keep={false}><EditorPage initialPath={editImage} initialTool={editTool} clearInitial={() => { setEditImage(null); setEditTool(null); }} onBack={editFrom === 'gallery' ? () => { setEditFrom(null); setPage('gallery'); } : undefined} /></Pane>
+          <Pane id="upscale" page={page} visited={visited} dir={dir}><UpscalePage initialFile={upFile} clearInitial={() => setUpFile(null)} /></Pane>
+          <Pane id="settings" page={page} visited={visited} dir={dir}><SettingsPage /></Pane>
+        </Suspense>
       </main>
 
       <Toasts />
@@ -191,6 +193,33 @@ function Shell() {
       <ChatGptResult />
       <AnimatePresence>{peek && <motion.div className="peek-hint" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>Espiando o wallpaper</motion.div>}</AnimatePresence>
     </motion.div>
+  );
+}
+
+/**
+ * One page of the window. Once opened it stays mounted but hidden (React Activity: no effects,
+ * no work while hidden), so switching between Galeria, Editor and Upscale is instant and each
+ * page keeps its scroll, filters and selection. Only the page coming in animates (a short CSS
+ * slide), never two heavy pages at once.
+ */
+function Pane({ id, page, visited, dir, keep = true, children }: { id: Page; page: Page; visited: Set<Page>; dir: number; keep?: boolean; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const scroll = useRef(0);
+  const active = page === id;
+  useLayoutEffect(() => {
+    const el = ref.current?.querySelector<HTMLElement>('.page');
+    if (active) {
+      if (el && scroll.current) el.scrollTop = scroll.current;
+      const pane = ref.current;
+      if (pane) { pane.classList.remove('pane-in-l', 'pane-in-r'); void pane.offsetWidth; pane.classList.add(dir > 0 ? 'pane-in-r' : 'pane-in-l'); }
+    }
+  }, [active]);
+  // The Editor holds a WebGL canvas and full-size pictures: it is closed when left, as before.
+  if (!visited.has(id) || (!keep && !active)) return null;
+  return (
+    <Activity mode={active ? 'visible' : 'hidden'}>
+      <div ref={ref} className="page-pane" onScrollCapture={(e) => { const t = e.target as HTMLElement; if (active && t.classList && t.classList.contains('page')) scroll.current = t.scrollTop; }}>{children}</div>
+    </Activity>
   );
 }
 

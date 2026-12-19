@@ -145,7 +145,14 @@ class Music extends EventEmitter {
     // (Forcing play/pause every few seconds fought with them; that is what froze the music.)
     const visible = this.win.isVisible();
     const pause = this.paused || this.userPaused;
-    const control = visible ? '' : `
+    // Hidden player: only the sound matters, so the video is asked at the lowest quality
+    // (decoding 1080p nobody sees cost CPU/GPU and ~100 MB of buffers). Normal again when shown.
+    const quality = `const mp = document.getElementById('movie_player');
+      if (mp && mp.setPlaybackQualityRange) {
+        if (${visible ? 'window.__cwLow' : '!window.__cwLow'}) { try { mp.setPlaybackQualityRange(${visible ? "'auto'" : "'tiny', 'tiny'"}); window.__cwLow = ${visible ? 'false' : 'true'}; } catch (_) {} }
+      }`;
+    const control = visible ? quality : `
+      ${quality}
       for (const el of document.querySelectorAll('#secondary, #comments, #related, #chat, ytd-merch-shelf-renderer')) el.remove();
       ${pause ? 'if (!v.paused) v.pause();' : 'if (v.paused && !v.seeking) v.play().catch(() => {});'}`;
     const js = `(() => { if (document.querySelector('.ytp-error, .ytp-embed-error')) return { r: 'error' };

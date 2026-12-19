@@ -1,12 +1,16 @@
-import { useEffect, useRef, useState } from 'react';
-import { Film, Sparkles, BoxSelect, Scissors, Check, EyeOff, SlidersHorizontal, Music2, ShieldQuestion, ShieldOff } from 'lucide-react';
-import { useThumb, mediaUrl, useStore, type MediaItem } from '../api';
+import { memo, useEffect, useRef, useState } from 'react';
+import { Film, Sparkles, BoxSelect, Scissors, Check, SlidersHorizontal, Music2, ShieldQuestion, ShieldOff } from 'lucide-react';
+import { useThumb, mediaUrl, type MediaItem, type AppState } from '../api';
+
+type ImageCfg = NonNullable<AppState['config']['images']>[string];
 
 /** Gallery tile — lazy thumbnail; videos/GIFs play on hover. */
-export function Tile({ item, onOpen, current, index, selected, selecting, onToggle, onMenu }: {
-  item: MediaItem; onOpen: () => void; current?: boolean; index: number;
+export const Tile = memo(function Tile({ item, onOpen, current, index, selected, selecting, onToggle, onMenu, dimg }: {
+  item: MediaItem; onOpen: (index: number) => void; current?: boolean; index: number;
   /** Multi-selection (Ctrl/Shift+click, or the round mark). */
-  selected?: boolean; selecting?: boolean; onToggle?: (shift: boolean) => void; onMenu?: (x: number, y: number) => void;
+  selected?: boolean; selecting?: boolean; onToggle?: (index: number, shift: boolean) => void; onMenu?: (index: number, x: number, y: number) => void;
+  /** The picture's own settings (config.images[..]). */
+  dimg?: ImageCfg;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
@@ -20,8 +24,6 @@ export function Tile({ item, onOpen, current, index, selected, selecting, onTogg
   }, []);
   const thumb = useThumb(visible ? item.edited || item.path : null);
   const animated = item.type !== 'image';
-  const { state } = useStore();
-  const dimg = state?.config.images?.[item.path.toLowerCase()];
   return (
     // A plain element (not an animated one): a gallery has hundreds of tiles, and one spring +
     // layout tracker per tile made opening the Galeria stall. Entrance and hover are CSS only.
@@ -29,12 +31,12 @@ export function Tile({ item, onOpen, current, index, selected, selecting, onTogg
       ref={ref}
       style={{ ['--i' as any]: Math.min(index, 24) }}
       className={`tile ${selected ? 'sel' : ''} ${selecting ? 'selecting' : ''} ${item.safe === 'pending' || item.safe === 'hidden' ? 'safe-blur' : ''}`}
-      onClick={(e) => { if (onToggle && (e.ctrlKey || e.metaKey || e.shiftKey || selecting)) onToggle(e.shiftKey); else onOpen(); }}
-      onContextMenu={(e) => { if (onMenu) { e.preventDefault(); onMenu(e.clientX, e.clientY); } }}
+      onClick={(e) => { if (onToggle && (e.ctrlKey || e.metaKey || e.shiftKey || selecting)) onToggle(index, e.shiftKey); else onOpen(index); }}
+      onContextMenu={(e) => { if (onMenu) { e.preventDefault(); onMenu(index, e.clientX, e.clientY); } }}
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
       tabIndex={0}
-      onKeyDown={(e) => { if (e.key === 'Enter') onOpen(); }}
+      onKeyDown={(e) => { if (e.key === 'Enter') onOpen(index); }}
     >
       {!thumb && <div className="skeleton" />}
       {thumb && !(hover && item.type === 'video') && <img src={item.type === 'gif' && hover ? mediaUrl(item.path) : thumb} alt="" loading="lazy" draggable={false} />}
@@ -49,13 +51,12 @@ export function Tile({ item, onOpen, current, index, selected, selecting, onTogg
         {dimg?.look && <span className="badge look" title="Tem ajustes próprios de movimento"><SlidersHorizontal size={10} /> Próprio</span>}
         {!dimg?.music && dimg?.musicCat && <span className="badge look" title="Tem categoria de música"><Music2 size={10} /></span>}
         {dimg?.music && <span className="badge look" title={`Música: ${dimg.music.title}`}><Music2 size={10} /></span>}
-        {dimg?.blink === false && <span className="badge d3off" title="Não pisca nesta imagem"><EyeOff size={10} /></span>}
         {item.safe === 'pending' && <span className="badge safe" title="O modo seguro ainda está verificando esta imagem"><ShieldQuestion size={10} /> Verificando</span>}
         {item.safe === 'hidden' && <span className="badge safe" title="Escondida pelo modo seguro"><ShieldOff size={10} /> Escondida</span>}
         {animated && <span className="badge anim"><Film size={10} /> {item.type === 'gif' ? 'GIF' : 'Vídeo'}</span>}
       </div>
-      {onToggle && <button className="tile-mark" title="Selecionar (Ctrl+clique)" onClick={(e) => { e.stopPropagation(); onToggle(e.shiftKey); }}>{selected && <Check size={13} />}</button>}
+      {onToggle && <button className="tile-mark" title="Selecionar (Ctrl+clique)" onClick={(e) => { e.stopPropagation(); onToggle(index, e.shiftKey); }}>{selected && <Check size={13} />}</button>}
       <div className="meta ellipsis">{item.name}</div>
     </div>
   );
-}
+});

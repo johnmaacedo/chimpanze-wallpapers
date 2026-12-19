@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { FolderOpen, Images, Search, Sparkles, Box, Eye, X, Play, Pin, WandSparkles, Expand, Eraser, FolderSearch, CheckSquare, Scissors, FolderPlus, ImagePlus, Trash2, FolderInput, MonitorUp, ChevronLeft, Folder, Upload, ShieldCheck, ShieldOff, ShieldQuestion } from 'lucide-react';
+import { FolderOpen, Images, Search, Sparkles, Box, X, Play, Pin, WandSparkles, Expand, Eraser, FolderSearch, CheckSquare, Scissors, FolderPlus, ImagePlus, Trash2, FolderInput, MonitorUp, ChevronLeft, Folder, Upload, ShieldCheck, ShieldOff, ShieldQuestion } from 'lucide-react';
 import { api, useStore, folderName, type MediaItem } from '../api';
 import { Tile } from '../components/Tile';
 import { Lightbox } from '../components/Lightbox';
@@ -87,11 +87,16 @@ export function GalleryPage({ onEdit }: { onEdit: (p: string, tool?: string) => 
   }, [menu]);
 
   useEffect(() => { if (!folder && folders.length) setFolder(folders[0].folder); }, [folders, folder]);
+  // A new folder shows skeletons; a change inside the same folder (delete, move, edit, upscale)
+  // refreshes the list quietly, so the grid and the scroll position stay where they were.
+  const loadedFolder = useRef<string | null>(null);
   useEffect(() => {
     if (!folder) return;
     let alive = true;
-    setItems(null);
-    api.invoke<MediaItem[]>('media:list', folder, { keepHidden: true }).then((xs) => alive && setItems(xs)).catch(() => alive && setItems([]));
+    if (loadedFolder.current !== folder) setItems(null);
+    api.invoke<MediaItem[]>('media:list', folder, { keepHidden: true })
+      .then((xs) => { if (alive) { loadedFolder.current = folder; setItems(xs); } })
+      .catch(() => { if (alive) { loadedFolder.current = folder; setItems((cur) => cur || []); } });
     return () => { alive = false; };
   }, [folder, mediaVersion]);
   // The safe mode's background check answered more pictures: refresh quietly (no skeletons).
@@ -131,7 +136,14 @@ export function GalleryPage({ onEdit }: { onEdit: (p: string, tool?: string) => 
     await api.invoke('monitor:apply', id, item.path, { fix });
     toast({ kind: 'ok', title: fix ? 'Fixado no monitor' : 'Aplicado', message: item.name });
   };
-  const currents = new Set(state ? Object.values(state.config.monitors).map((c) => c.fixed || c.current) : []);
+  const currents = useMemo(() => new Set(state ? Object.values(state.config.monitors).map((c) => c.fixed || c.current) : []), [state]);
+  // Stable handlers for the tiles (they only re-render when their own item changes).
+  const latest = useRef({ shown, toggle, setMenu, setOpen, setOpenCut });
+  latest.current = { shown, toggle, setMenu, setOpen, setOpenCut };
+  const tileOpen = useCallback((i: number) => { latest.current.setOpenCut(false); latest.current.setOpen(i); }, []);
+  const tileToggle = useCallback((i: number, shift: boolean) => latest.current.toggle(i, shift), []);
+  const tileMenu = useCallback((i: number, x: number, y: number) => { const it = latest.current.shown[i]; if (it) latest.current.setMenu({ x, y, item: it, index: i }); }, []);
+  const images = state?.config.images;
   const browse = async () => { const f = await api.invoke<string | null>('dialog:folder', 'Abrir pasta na galeria'); if (f) setFolder(f); };
   const upscaleAll = async () => {
     const list = shown.filter((i) => i.type === 'image' && !i.upscaled).map((i) => i.path);
@@ -222,8 +234,8 @@ export function GalleryPage({ onEdit }: { onEdit: (p: string, tool?: string) => 
       ) : (
         <div className="gallery">
           {(items ? shown : Array.from({ length: 12 }).map((_, i) => ({ path: `sk-${i}`, name: '', type: 'image' } as MediaItem))).map((it, i) => (
-            items ? <Tile key={it.path} item={it} index={i} current={currents.has(it.path)} onOpen={() => { setOpenCut(false); setOpen(i); }}
-              selected={sel.has(it.path)} selecting={sel.size > 0} onToggle={(shift) => toggle(i, shift)} onMenu={(x, y) => setMenu({ x, y, item: it, index: i })} />
+            items ? <Tile key={it.path} item={it} index={i} current={currents.has(it.path)} dimg={images?.[it.path.toLowerCase()]} onOpen={tileOpen}
+              selected={sel.has(it.path)} selecting={sel.size > 0} onToggle={tileToggle} onMenu={tileMenu} />
               : <div key={it.path} className="tile"><div className="skeleton" /></div>
           ))}
         </div>
@@ -245,8 +257,6 @@ export function GalleryPage({ onEdit }: { onEdit: (p: string, tool?: string) => 
             <span className="sep" />
             <Btn className="sm" disabled={!pickedImages.length} title="Liga a profundidade 3D nas selecionadas" onClick={() => batch('3D ligado', (f) => api.invoke('image:depth:set', f, true))}><Box size={14} /> 3D ligar</Btn>
             <Btn className="sm" disabled={!pickedImages.length} title="Desliga a profundidade 3D nas selecionadas" onClick={() => batch('3D desligado', (f) => api.invoke('image:depth:set', f, false))}>3D desligar</Btn>
-            <Btn className="sm" disabled={!pickedImages.length} title="As selecionadas voltam a piscar" onClick={() => batch('Piscar ligado', (f) => api.invoke('image:look:set', f, { blink: true }))}><Eye size={14} /> Piscar</Btn>
-            <Btn className="sm" disabled={!pickedImages.length} title="As selecionadas não piscam mais" onClick={() => batch('Piscar desligado', (f) => api.invoke('image:look:set', f, { blink: false }))}>Sem piscar</Btn>
             <select className="select sm" value="" title="Move as selecionadas para outra pasta (as versões 4K/editadas vão junto)" onChange={(e) => { const v = e.target.value; if (v) moveTo([...sel], v); }}>
               <option value="">Mover para…</option>
               {moveTargets.map((f) => <option key={f} value={f}>{folderName(f)}</option>)}

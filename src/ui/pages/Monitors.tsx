@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { FolderOpen, ScanSearch, MonitorSmartphone, SkipBack, SkipForward, Pin, PinOff, Trash, RefreshCw, Shuffle, ListOrdered, Sparkles, Feather, LayoutGrid, Layers3, Wand2, Timer, Frame, RotateCcw, Orbit, Footprints, MoveHorizontal, ZoomIn, Wind, ScanEye, Sparkle, Mountain, User, SlidersHorizontal, Activity, Waves, Eye } from 'lucide-react';
+import { FolderOpen, ScanSearch, MonitorSmartphone, SkipBack, SkipForward, Pin, PinOff, Trash, RefreshCw, Shuffle, ListOrdered, Sparkles, Feather, LayoutGrid, Layers3, Wand2, Timer, Frame, RotateCcw, Orbit, Footprints, MoveHorizontal, ZoomIn, Wind, ScanEye, Sparkle, Mountain, User, SlidersHorizontal, Activity, Waves } from 'lucide-react';
 import { api, useStore, useThumb, thumbUrl, fileName, folderName, TRANSITION_LABELS, TRANSITION_LIST, TRANSITION_CATEGORIES, EASING_LABELS, FIT_LABELS, type MonitorCfg, type MediaItem } from '../api';
 import { MonitorStage, useCountdown } from '../components/MonitorStage';
 import { Btn, Segmented, SwitchRow, Toggle } from '../components/controls';
@@ -122,7 +122,6 @@ function MonitorPanel({ id, toastErr }: { id: string; toastErr: (m: string) => v
   const [pickerOpen, setPickerOpen] = useState(isSpecific);
   const [pickerCat, setPickerCat] = useState(() => TRANSITION_LIST.find((t) => t.id === cfg.transition)?.cat || TRANSITION_CATEGORIES[0].id);
   const parOn = !!g.parallax && !!state!.depthModel;
-  const blinkOn = g.parallaxBlink !== false && !!state!.depthModel;
   const preset = g.parallaxPreset || 'auto';
   const par = (patch: Partial<typeof g>) => setGlobal(patch).catch((e) => toastErr(e.message));
 
@@ -235,16 +234,6 @@ function MonitorPanel({ id, toastErr }: { id: string; toastErr: (m: string) => v
               </span>
             </div>
             <Toggle on={parOn} onChange={(v) => state!.depthModel && par({ parallax: v })} label="Profundidade 3D" />
-          </div>
-          <div className={`blink-row ${blinkOn ? 'on' : ''}`}>
-            <span className="blink-ico"><Eye size={17} /></span>
-            <div className="txt">
-              <b>Piscar dos olhos</b>
-              <span>
-                Personagens de anime piscam de vez em quando, com pálpebra e cílios descendo juntos. Funciona mesmo com a profundidade 3D desligada.
-              </span>
-            </div>
-            <Toggle on={blinkOn} onChange={(v) => state!.depthModel && par({ parallaxBlink: v })} label="Piscar dos olhos" />
           </div>
           <div className={`depth-body ${parOn ? '' : 'off'}`}>
             <span className="label">Preset</span>

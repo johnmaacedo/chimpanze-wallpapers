@@ -14,8 +14,8 @@ const log = require('./log');
 const BASE = 'https://github.com/johnmaacedo/chimpanze-wallpapers/releases/download/modelos-ia-1/';
 const LIST = {
   depth: {
-    label: 'Profundidade 3D e piscar dos olhos',
-    desc: 'Efeito 3D dos wallpapers, recorte de personagens, rostos, piscar e a Borracha com IA.',
+    label: 'Profundidade 3D',
+    desc: 'Efeito 3D dos wallpapers, recorte de personagens, rostos e a Borracha com IA.',
     asset: 'cw-ia-profundidade.zip',
     models: ['depth-anything-v2-small.onnx', 'anime-seg-isnetis.onnx', 'anime-face-v1.4n.onnx', 'anime-eye-v1.0n.onnx', 'lama.onnx'],
     bins: [],

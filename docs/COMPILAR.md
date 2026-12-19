@@ -47,7 +47,7 @@ electron/               processo principal (monitores, agendador, janelas de wal
   chatgpt.js            automação do app do ChatGPT
   transitions.json      catálogo das 75 transições
 src/ui/                 interface React/TypeScript (páginas Monitores, Galeria, Editor, Upscale, Ajustes)
-src/wallpaper/          motor WebGL2: transições (shaders.ts), parallax, piscar (engine.ts)
+src/wallpaper/          motor WebGL2: transições (shaders.ts), parallax (engine.ts)
 docs/                   guias
 ```
 
@@ -61,5 +61,4 @@ docs/                   guias
    Tudo vai para o cache em `%APPDATA%\Chimpanzé Wallpapers\depth\`.
 2. **A cada quadro** (shader em `src/wallpaper/shaders.ts`):
    - o fundo e os personagens se movem em camadas, com o rosto rígido;
-   - a câmera segue o caminho escolhido, limitado pela análise (`RECIPES` e `safeBand` em `engine.ts`);
-   - o piscar desce a linha dos cílios na direção da inclinação do rosto.
+   - a câmera segue o caminho escolhido, limitado pela análise (`RECIPES` e `safeBand` em `engine.ts`).

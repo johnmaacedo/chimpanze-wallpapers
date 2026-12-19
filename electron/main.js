@@ -57,6 +57,21 @@ function resource(...p) {
   return app.isPackaged ? path.join(process.resourcesPath, ...p) : path.join(__dirname, '..', 'resources', ...p);
 }
 
+/**
+ * The UI's full state, sent at most once per turn of the event loop: several changes in a row
+ * (a setting + the tray + the scheduler) used to build and send the whole config each time.
+ * Nothing is built while the window is closed (in the tray).
+ */
+let statePending = false;
+function pushState() {
+  if (statePending) return;
+  statePending = true;
+  setImmediate(() => {
+    statePending = false;
+    if (mainWin && !mainWin.isDestroyed()) broadcast('state', publicState());
+  });
+}
+
 function broadcast(channel, payload) {
   if (mainWin && !mainWin.isDestroyed()) {
     try { mainWin.webContents.send(channel, payload); } catch (_) { /* ignore */ }
@@ -91,7 +106,7 @@ async function boot() {
 
   scheduler.on('state', (s) => broadcast('scheduler', s));
   scheduler.on('tick', (s) => broadcast('scheduler', s));
-  scheduler.on('displayed', () => { broadcast('state', publicState()); syncMusic(); });
+  scheduler.on('displayed', () => { pushState(); syncMusic(); });
   music = new (require('./music').Music)({ config });
   music.on('status', (st) => broadcast('music', st));
   setTimeout(() => music.checkAccount(), 3000);
@@ -242,7 +257,7 @@ function onMonitorsChange({ monitors: list, added, removed, forced }) {
     broadcast('toast', { kind: 'ok', title: 'Configurações importadas', message: 'Pastas e timers do Wallpaper por Monitor V5 foram importados.' });
   }
   if (forced) broadcast('toast', { kind: 'ok', title: 'Monitores detectados', message: `${list.length} monitor(es) ativo(s).` });
-  broadcast('state', publicState());
+  pushState();
   updateTrayMenu();
 }
 
@@ -319,8 +334,12 @@ function createMainWindow() {
     minHeight: 640,
     show: false,
     frame: false,
-    transparent: true,
-    backgroundColor: '#00000000',
+    // An opaque window (1.9.0): Windows resizes, snaps, maximizes and minimizes it natively and
+    // smoothly (a transparent window is repainted as a whole layered bitmap on every resize step),
+    // and Windows 11 rounds its corners. Opacity and "espiar" still work (setOpacity).
+    transparent: false,
+    backgroundColor: themeBackground(),
+    roundedCorners: true,
     hasShadow: true,
     title: 'Chimpanzé Wallpapers',
     icon: themeIcon(256),
@@ -450,10 +469,15 @@ function themeIcon(size) {
   if (img.isEmpty()) return nativeImage.createFromPath(resource(size <= 32 ? 'tray.png' : 'icon.png'));
   return size ? img.resize({ width: size, height: size, quality: 'best' }) : img;
 }
+/** Background of the window for the current theme (--cocoa-1 of styles.css): no flash while it paints. */
+function themeBackground() {
+  const t = (config && config.global.theme) || 'cocoa';
+  return t === 'light' ? '#f6f2ed' : t === 'dark' ? '#111114' : '#150f0c';
+}
 /** Window, taskbar and tray follow the theme (the .exe / shortcut icon is fixed by Windows: brown). */
 function applyThemeIcon() {
   try {
-    if (mainWin && !mainWin.isDestroyed()) mainWin.setIcon(themeIcon(256));
+    if (mainWin && !mainWin.isDestroyed()) { mainWin.setIcon(themeIcon(256)); mainWin.setBackgroundColor(themeBackground()); }
     if (tray && !tray.isDestroyed()) tray.setImage(themeIcon(32));
   } catch (err) { log.warn('ícone do tema', err.message); }
 }
@@ -545,7 +569,7 @@ function publicState() {
   return {
     version: app.getVersion(),
     platform: process.platform,
-    raisedDesktop: IS_WIN ? safe(() => platform.isRaisedDesktop(), false) : false,
+    raisedDesktop: IS_WIN ? cachedFor('raised', 15000, () => safe(() => platform.isRaisedDesktop(), false)) : false,
     depthModel: require('./ai/depth').exists(),
     safe: require('./ai/nsfw').status(),
     monitors: online,
@@ -553,13 +577,23 @@ function publicState() {
     config: config.data,
     scheduler: scheduler.snapshot(),
     compact,
-    tools: tools.status(),
+    tools: cachedFor('tools', 30000, () => tools.status()),
     logFile: log.file,
     migratedFrom: config.data.migratedFrom || null,
   };
 }
 
 function safe(fn, fallback) { try { return fn(); } catch (_) { return fallback; } }
+
+/** Small values that cost a system call or a folder read, kept for a few seconds. */
+const shortCache = new Map();
+function cachedFor(key, ms, fn) {
+  const hit = shortCache.get(key);
+  if (hit && Date.now() - hit.at < ms) return hit.v;
+  const v = fn();
+  shortCache.set(key, { v, at: Date.now() });
+  return v;
+}
 
 /** The picture is in a folder of the app's gallery (a monitor's folder, or below it with subfolders on). */
 function inGallery(file) {
@@ -592,12 +626,12 @@ function setGlobal(patch) {
     const host = hosts.get(m.id);
     if (host) host.setSettings(scheduler.rendererSettings(config.monitor(m.id)));
   }
-  if (patch && ('parallax' in patch || 'parallaxBlink' in patch || 'reduceMotion' in patch)) scheduler.refreshDepth();
+  if (patch && ('parallax' in patch || 'reduceMotion' in patch)) scheduler.refreshDepth();
   if (patch && 'shortcuts' in patch && shortcuts) broadcast('shortcuts', shortcuts.apply());
   if (patch && 'music' in patch) syncMusic();
   if (patch && ('safeMode' in patch || 'safeModeLevel' in patch)) safeModeChanged();
   updatePointerTimer();
-  broadcast('state', publicState());
+  pushState();
   return g;
 }
 
@@ -617,7 +651,7 @@ function setMonitor(id, patch) {
   }
   if (patch && ('intervalSec' in patch || 'auto' in patch || 'fixed' in patch)) scheduler.reschedule(id);
   scheduler.emitState();
-  broadcast('state', publicState());
+  pushState();
   updateTrayMenu();
   return m;
 }
@@ -625,7 +659,7 @@ function setMonitor(id, patch) {
 function setPaused(p) {
   scheduler.setGlobalPaused(p);
   updateTrayMenu();
-  broadcast('state', publicState());
+  pushState();
   return scheduler.globalPaused;
 }
 
@@ -633,7 +667,18 @@ function setPaused(p) {
 // Modo seguro: wallpapers with explicit nudity leave the lists and the rotation
 
 /** Every folder the app uses (monitors first: they matter most), checked in the background. */
-async function scanSafeFolders() {
+let safeScanning = null;
+function scanSafeFolders() {
+  // One scan at a time: switching the safe mode on and off quickly no longer stacks them up.
+  if (safeScanning) { safeScanning.again = true; return safeScanning.p; }
+  const run = { again: false, p: null };
+  safeScanning = run;
+  run.p = (async () => {
+    do { run.again = false; await scanSafeFolders0(); } while (run.again);
+  })().finally(() => { if (safeScanning === run) safeScanning = null; });
+  return run.p;
+}
+async function scanSafeFolders0() {
   const nsfw = require('./ai/nsfw');
   if (!config.global.safeMode || !nsfw.exists()) return;
   const seen = new Set();
@@ -645,16 +690,22 @@ async function scanSafeFolders() {
   for (const c of Object.values(config.data.monitors)) if (c.folder) list.push({ folder: c.folder, includeSubfolders: !!c.includeSubfolders });
   for (const f of config.global.folders || []) if (f) list.push({ folder: f, includeSubfolders: false });
   for (const x of list) {
+    if (!config.global.safeMode) return;
     const k = path.resolve(x.folder).toLowerCase() + (x.includeSubfolders ? '|sub' : '');
     if (seen.has(k)) continue;
     seen.add(k);
-    try { nsfw.scanFiles((await library.listMedia(x.folder, { includeSubfolders: x.includeSubfolders })).map((i) => i.path)); } catch (_) { /* folder gone */ }
+    try {
+      const items = await library.listMediaDetailed(x.folder, { includeSubfolders: x.includeSubfolders });
+      nsfw.noteStats(items);
+      await nsfw.scanFiles(items.map((i) => i.path));
+    } catch (_) { /* folder gone */ }
   }
 }
 
 function safeModeChanged() {
   updateTrayMenu();
-  scheduler.enforceSafe().catch((err) => log.warn('modo seguro:', err.message)).finally(() => broadcast('state', publicState()));
+  if (!config.global.safeMode) require('./ai/nsfw').cancelBackground();
+  scheduler.enforceSafe().catch((err) => log.warn('modo seguro:', err.message)).finally(() => pushState());
   scanSafeFolders().catch(() => {});
   broadcast('media-changed', { safe: true });
 }
@@ -677,6 +728,7 @@ function toggleSafeMode() {
 function safeFilter(items, opts) {
   const nsfw = require('./ai/nsfw');
   if (!config.global.safeMode || !nsfw.exists()) return items;
+  nsfw.noteStats(items); // the listing just read every size/date: no second stat per picture
   const todo = [];
   const out = [];
   for (const it of items) {
@@ -685,7 +737,7 @@ function safeFilter(items, opts) {
     it.safe = v;
     if (v === 'ok' || (opts && opts.keepHidden)) out.push(it);
   }
-  if (todo.length) nsfw.scanFiles(todo);
+  if (todo.length) nsfw.scanFiles(todo).catch(() => {});
   return out;
 }
 
@@ -747,12 +799,6 @@ async function runShortcut(id, { all }) {
       feedback(on ? 'Profundidade 3D ligada' : 'Profundidade 3D desligada', on ? 'Os wallpapers ganham movimento em camadas.' : 'Os wallpapers ficam parados (sem parallax).', on ? 'ok' : 'info');
       return;
     }
-    case 'blink': {
-      const on = config.global.parallaxBlink === false;
-      setGlobal({ parallaxBlink: on });
-      feedback(on ? 'Piscar dos olhos ligado' : 'Piscar dos olhos desligado', on ? 'Personagens de anime piscam de vez em quando.' : 'Os olhos ficam abertos.', on ? 'ok' : 'info');
-      return;
-    }
     case 'next':
     case 'prev': {
       const list = targets();
@@ -779,7 +825,7 @@ async function runShortcut(id, { all }) {
       if (id === 'depthImage') {
         const on = files.some((f) => config.image(f).depth === false);
         for (const f of files) { config.setImage(f, { depth: on ? undefined : false }); scheduler.redisplayFile(f); }
-        broadcast('state', publicState());
+        pushState();
         feedback(on ? '3D ligado neste wallpaper' : '3D desligado neste wallpaper', on ? 'Esta imagem volta a se mover em camadas.' : 'Esta imagem fica parada; as outras continuam em 3D.', on ? 'ok' : 'info');
         return;
       }
@@ -793,7 +839,7 @@ async function runShortcut(id, { all }) {
           feedback(v ? `Recorte: tentativa ${v} de ${depth.CUTS.length - 1}` : 'Recorte automático de volta', depth.CUTS[v], 'ok');
         } catch (err) { feedback('Não deu para refazer o recorte', err.message, 'error'); }
       }
-      broadcast('state', publicState());
+      pushState();
       return;
     }
     case 'pin': {
@@ -828,14 +874,14 @@ function registerIpc() {
   h('shortcuts:status', () => (shortcuts.hasFailures() ? shortcuts.apply() : shortcuts.status()));
   h('shortcuts:suspend', (on) => shortcuts.suspend(on));
 
-  h('monitor:forget', (id) => { config.forgetMonitor(id); broadcast('state', publicState()); return true; });
+  h('monitor:forget', (id) => { config.forgetMonitor(id); pushState(); return true; });
   h('monitor:next', async (id) => { await scheduler.next(id); return true; });
   h('monitor:prev', async (id) => scheduler.prev(id));
   h('monitor:apply', (id, file, opts) => {
     const c = config.monitor(id);
     if (!c.folder && !c.fixed) { c.fixed = file; config.save(); syncHosts(); }
     scheduler.apply(id, file, opts || {});
-    broadcast('state', publicState());
+    pushState();
     return true;
   });
   h('monitors:rescan', () => { monitors.scan(true); return publicState(); });
@@ -859,14 +905,15 @@ function registerIpc() {
   components = new (require('./components').Components)();
   components.on('status', (list) => broadcast('components', list));
   components.on('installed', (id) => {
+    shortCache.delete('tools');
     if (id === 'depth') scheduler.refreshDepth();
     if (id === 'safe' && config.global.safeMode) safeModeChanged();
-    broadcast('state', publicState());
+    pushState();
     broadcast('toast', { kind: 'ok', title: 'Recurso de IA instalado', message: require('./components').LIST[id].label });
   });
   h('components:list', () => components.list());
   h('components:install', (id) => components.install(id));
-  h('components:remove', (id) => components.remove(id));
+  h('components:remove', (id) => { shortCache.delete('tools'); return components.remove(id); });
   setTimeout(() => {
     components.fromInstaller().then((ids) => { if (ids.length) log.info('recursos: baixados a pedido do instalador', ids.join(', ')); }).catch(() => {});
   }, 4000);
@@ -877,7 +924,7 @@ function registerIpc() {
   h('image:safe:set', (files, mode) => {
     for (const f of [].concat(files || [])) config.setImage(f, { safe: mode === 'show' || mode === 'hide' ? mode : undefined });
     if (config.global.safeMode) scheduler.enforceSafe().catch(() => {});
-    broadcast('state', publicState());
+    pushState();
     broadcast('media-changed', { safe: true });
     return true;
   });
@@ -890,7 +937,8 @@ function registerIpc() {
       clearTimeout(t);
       t = setTimeout(() => broadcast('safe-refresh', st), 400);
     });
-    setTimeout(() => scanSafeFolders().catch(() => {}), 12000);
+    // Well after the start (the first seconds belong to the window and the wallpapers).
+    setTimeout(() => scanSafeFolders().catch(() => {}), 30000);
   }
   // Galeria: organize the wallpaper folders from the app (copy in, move, Recycle Bin, new folder).
   const gallery = require('./gallery-ops').create({ config, scheduler, broadcast });
@@ -919,7 +967,7 @@ function registerIpc() {
   h('music:setCat', (files, catId) => {
     for (const f of [].concat(files || [])) config.setImage(f, { musicCat: catId || undefined });
     syncMusic();
-    broadcast('state', publicState());
+    pushState();
     return true;
   });
   h('music:next', () => { if (music.current && music.current.cat) { const c = music.categories().find((x) => x.id === music.current.cat); const t = c && music.draw(c, music.current.id); if (t) { const { file, cat } = music.current; music.current = null; music.play(t.id, t.title, file, false, cat); } } return music.status(); });
@@ -927,17 +975,16 @@ function registerIpc() {
     config.setImage(file, { music: t && t.id ? t : undefined });
     music.endPreview();
     syncMusic();
-    broadcast('state', publicState());
+    pushState();
     return config.image(file).music || null;
   });
   h('image:depth', (file) => imageDepthInfo(file));
-  // Own look of one wallpaper (movement preset/strength/speed) and whether its eyes blink.
-  const imageLook = (file) => { const o = config.image(file); return { look: o.look || null, blink: o.blink !== false }; };
+  // Own look of one wallpaper (movement preset/strength/speed).
+  const imageLook = (file) => { const o = config.image(file); return { look: o.look || null }; };
   h('image:look', (file) => imageLook(file));
   h('image:look:set', (file, patch) => {
     const p = {};
     if (patch && 'look' in patch) p.look = patch.look || undefined;
-    if (patch && 'blink' in patch) p.blink = patch.blink ? undefined : false;
     config.setImage(file, p);
     // Monitors showing this picture take the new look at once.
     const key = String(file).toLowerCase();
@@ -946,14 +993,13 @@ function registerIpc() {
       const host = hosts.get(m.id);
       if (host && String(cfg.fixed || cfg.current || '').toLowerCase() === key) host.setSettings(scheduler.rendererSettings(cfg));
     }
-    if (patch && 'blink' in patch) scheduler.redisplayFile(file);
-    broadcast('state', publicState());
+    pushState();
     return imageLook(file);
   });
   h('image:depth:set', (file, on) => {
     config.setImage(file, { depth: on ? undefined : false });
     scheduler.redisplayFile(file);
-    broadcast('state', publicState());
+    pushState();
     return imageDepthInfo(file);
   });
   h('image:recut', async (file, mode) => {
@@ -961,7 +1007,7 @@ function registerIpc() {
     const cur = config.image(file).cut || 0;
     const v = mode === 'auto' ? 0 : mode === 'prev' ? (cur + n - 1) % n : typeof mode === 'number' ? Math.max(0, Math.min(n - 1, mode | 0)) : (cur + 1) % n;
     await scheduler.recut(file, v);
-    broadcast('state', publicState());
+    pushState();
     return imageDepthInfo(file);
   });
   // "Corrigir recorte à mão": the current cut + the user's corrections, and saving them.
@@ -985,7 +1031,7 @@ function registerIpc() {
     depth.saveFix(scheduler.shownFor(file), bytes || null);
     config.setImage(file, { fix: bytes ? Date.now() : undefined });
     await scheduler.recut(file, config.image(file).cut || 0);
-    broadcast('state', publicState());
+    pushState();
     return imageDepthInfo(file);
   });
   h('image:cutPreview', async (file) => {

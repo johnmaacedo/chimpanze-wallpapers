@@ -78,7 +78,7 @@ export function DepthImageControls({ file, compact, preview, onPreview }: { file
         <span className="depth-img-ico"><Box size={16} /></span>
         <div className="grow" style={{ minWidth: 0 }}>
           <b>Profundidade 3D nesta imagem</b>
-          <span className="small muted" style={{ display: 'block' }}>{on ? (globalOff ? 'Ligada aqui, mas a chave geral da página Monitores está desligada.' : 'Esta imagem se move em 3D.') : 'Desligada: esta imagem fica parada (ainda pode piscar).'}</span>
+          <span className="small muted" style={{ display: 'block' }}>{on ? (globalOff ? 'Ligada aqui, mas a chave geral da página Monitores está desligada.' : 'Esta imagem se move em 3D.') : 'Desligada: esta imagem fica parada.'}</span>
         </div>
         <Toggle on={on} onChange={setOn} label="Profundidade 3D nesta imagem" />
       </div>

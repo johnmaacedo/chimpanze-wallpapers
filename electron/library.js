@@ -98,6 +98,7 @@ function upscaledPathFor(file, sub = UPSCALE_DIR) {
 
 const thumbDir = () => path.join(app.getPath('userData'), 'cache', 'thumbs');
 const pending = new Map();
+const made = new Set(); // thumbnails known to exist (no disk check the next time)
 let active = 0;
 const queue = [];
 
@@ -120,7 +121,9 @@ async function thumbnail(file, size = 480) {
   try { st = await fsp.stat(file); } catch (_) { return null; }
   const key = crypto.createHash('sha1').update(`${file}|${st.size}|${st.mtimeMs}|${size}`).digest('hex');
   const out = path.join(thumbDir(), key.slice(0, 2), key + '.jpg');
-  if (fs.existsSync(out)) return out;
+  if (pending.has(out)) return pending.get(out);
+  if (made.has(out)) return out;
+  try { await fsp.access(out); if (made.size > 20000) made.clear(); made.add(out); return out; } catch (_) { /* not made yet */ }
   if (pending.has(out)) return pending.get(out);
   const p = runLimited(async () => {
     await fsp.mkdir(path.dirname(out), { recursive: true });

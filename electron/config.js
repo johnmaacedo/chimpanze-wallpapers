@@ -21,12 +21,11 @@ function defaultGlobal() {
     transitionMs: 1600,
     transitionIntensity: 1,
     transitionsOff: ['slices'],
-    parallax: true, // 2.5D depth parallax on every wallpaper
+    parallax: false, // 2.5D depth parallax (off until the user switches it on)
     parallaxStrength: 1, // 0.1–3: how far the layers travel
     parallaxSpeed: 1, // 0.1–4: camera loop speed (1× = 12 s per loop)
     parallaxPreset: 'auto', // auto (each picture analysed) | anime | landscape | real | custom
     parallaxMotion: 'auto', // camera path in the presets: auto | orbit | walk | travel | dolly | float | breathe | sway
-    parallaxBlink: true, // anime characters blink now and then
     parallaxStyle: 'orbit', // orbit | walk | travel | dolly | float (custom only)
     parallaxDolly: 1, // 0–3: push-in depth of the camera path
     parallaxFocus: 0.35, // 0 = background still … 1 = nearest layer still
@@ -124,8 +123,16 @@ class ConfigStore {
       data.global.parallaxSpeed = 1;
       data.global.parallaxV152 = true;
     }
+    // 1.9.0: the 3D depth effect starts switched off for everyone (it only runs when the user
+    // turns it on), and the eye blinking was removed.
+    if (!data.global.parallaxV190) {
+      data.global.parallax = false;
+      data.global.parallaxV190 = true;
+    }
+    delete data.global.parallaxBlink;
     data.monitors = data.monitors || {};
     data.images = data.images && typeof data.images === 'object' ? data.images : {};
+    for (const o of Object.values(data.images)) if (o && typeof o === 'object') delete o.blink;
     for (const id of Object.keys(data.monitors)) {
       data.monitors[id] = Object.assign(defaultMonitor(id), data.monitors[id]);
     }
@@ -185,7 +192,7 @@ class ConfigStore {
     return m;
   }
 
-  /** Per-picture settings: { depth: false } = 3D off, { cut: n } = cut variant, { look } = its own movement, { blink: false }. */
+  /** Per-picture settings: { depth: false } = 3D off, { cut: n } = cut variant, { look } = its own movement. */
   image(file) {
     return (file && this.data.images[imageKey(file)]) || {};
   }
@@ -195,14 +202,14 @@ class ConfigStore {
     const next = Object.assign({}, this.data.images[key], patch);
     if (next.depth !== false) delete next.depth;
     if (!next.cut) delete next.cut;
-    // Own look of this wallpaper (preset, movement, strength, speed) and "never blink here".
+    // Own look of this wallpaper (preset, movement, strength, speed).
     if (next.look && typeof next.look === 'object') {
       const l = {};
       for (const k of ['parallaxPreset', 'parallaxMotion']) if (typeof next.look[k] === 'string') l[k] = next.look[k];
       for (const k of ['parallaxStrength', 'parallaxSpeed']) if (Number.isFinite(next.look[k])) l[k] = next.look[k];
       if (Object.keys(l).length) next.look = l; else delete next.look;
     } else delete next.look;
-    if (next.blink !== false) delete next.blink;
+    delete next.blink; // 1.9.0: the blinking was removed
     // Its music: a YouTube video picked by the user.
     if (next.music && typeof next.music === 'object' && /^[\w-]{11}$/.test(String(next.music.id || ''))) {
       next.music = { id: next.music.id, title: String(next.music.title || '').slice(0, 200), channel: String(next.music.channel || '').slice(0, 120), length: String(next.music.length || '').slice(0, 12) };

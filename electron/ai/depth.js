@@ -152,8 +152,7 @@ function readInfo(out) {
   try { return JSON.parse(fs.readFileSync(infoFor(out), 'utf8')); } catch (_) { return null; }
 }
 /** { depth, plate, analysis } — analysis = what the picture is and how far it can move safely. */
-const lidsFor = (depthFile) => depthFile.replace(/.png$/i, '.lids.jpg');
-const result = (out) => ({ depth: out, plate: plateFor(out), lids: fs.existsSync(lidsFor(out)) ? lidsFor(out) : null, analysis: readInfo(out) });
+const result = (out) => ({ depth: out, plate: plateFor(out), analysis: readInfo(out) });
 const complete = (out) => fs.existsSync(out) && fs.existsSync(plateFor(out)) && fs.existsSync(infoFor(out));
 
 /** Cached { depth, plate } for `file` if it already exists (no work), else null. */
@@ -184,7 +183,7 @@ function get(file, variant = 0) {
   if (!out) return Promise.reject(new Error('Arquivo não encontrado.'));
   if (complete(out)) {
     const now = new Date();
-    for (const f of [out, plateFor(out), infoFor(out), lidsFor(out)]) { try { fs.utimesSync(f, now, fs.statSync(f).mtime); } catch (_) { /* ignore */ } }
+    for (const f of [out, plateFor(out), infoFor(out)]) { try { fs.utimesSync(f, now, fs.statSync(f).mtime); } catch (_) { /* ignore */ } }
     return Promise.resolve(result(out));
   }
   if (inflight.has(out)) return inflight.get(out);

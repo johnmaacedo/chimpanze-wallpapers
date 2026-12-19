@@ -18,8 +18,8 @@ async function open(modelFile) {
     executionProviders: ['cpu'],
     logSeverityLevel: 3,
     graphOptimizationLevel: 'all',
-    // Half the cores (2 to 6): the first check of a big collection finishes sooner, the desktop stays smooth.
-    intraOpNumThreads: Math.max(2, Math.min(6, Math.floor((require('os').cpus().length || 4) / 2))),
+    // A third of the cores (2 to 4), at below-normal priority: the desktop stays smooth.
+    intraOpNumThreads: Math.max(2, Math.min(4, Math.floor((require('os').cpus().length || 4) / 3))),
     interOpNumThreads: 1,
   });
   sessionFile = modelFile;

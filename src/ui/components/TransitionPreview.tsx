@@ -7,7 +7,7 @@ import { useStore, TRANSITION_LIST } from '../api';
  * user sees exactly what will happen on the desktop.
  */
 export function TransitionPreview({ a, b, transition, duration, easing, fit }: { a: string | null; b: string | null; transition: string; duration: number; easing: string; fit: string }) {
-  const ref = useRef<HTMLCanvasElement>(null);
+  const box = useRef<HTMLDivElement>(null);
   const engineRef = useRef<Engine | null>(null);
   const visible = useRef(true);
   const { state } = useStore();
@@ -17,18 +17,23 @@ export function TransitionPreview({ a, b, transition, duration, easing, fit }: {
   cfgRef.current = { transition, duration, easing, off };
 
   useEffect(() => {
-    if (!ref.current) return;
+    if (!box.current) return;
+    // A fresh canvas each time: the page can be hidden and shown again (its engine is destroyed
+    // while hidden, and a destroyed engine's WebGL context cannot be used again).
+    const canvas = document.createElement('canvas');
+    canvas.style.cssText = 'width:100%;height:100%;display:block;border-radius:14px';
+    box.current.appendChild(canvas);
     let engine: Engine;
-    try { engine = new Engine(ref.current); } catch { return; }
+    try { engine = new Engine(canvas); } catch { canvas.remove(); return; }
     engine.reloadOnLoss = false;
     engine.maxFrameMs = 1000 / 60 - 1.5;
     engineRef.current = engine;
     // Off screen (scrolled away) or app in the background: no frames at all.
     const io = new IntersectionObserver(([e]) => { visible.current = e.isIntersecting; engine.setPaused(!visible.current || document.hidden); }, { threshold: 0.05 });
-    io.observe(ref.current);
+    io.observe(canvas);
     const onVis = () => engine.setPaused(!visible.current || document.hidden);
     document.addEventListener('visibilitychange', onVis);
-    return () => { io.disconnect(); document.removeEventListener('visibilitychange', onVis); engine.destroy(); engineRef.current = null; };
+    return () => { io.disconnect(); document.removeEventListener('visibilitychange', onVis); engine.destroy(); engineRef.current = null; canvas.remove(); };
   }, []);
 
   useEffect(() => { engineRef.current?.setSettings({ fit: fit as any, kenBurns: false, intensity }); }, [fit, intensity]);
@@ -60,5 +65,5 @@ export function TransitionPreview({ a, b, transition, duration, easing, fit }: {
     return () => { alive = false; clearTimeout(timer); };
   }, [a, b, transition]);
 
-  return <canvas ref={ref} style={{ width: '100%', height: '100%', display: 'block', borderRadius: 14 }} />;
+  return <div ref={box} style={{ width: '100%', height: '100%' }} />;
 }
