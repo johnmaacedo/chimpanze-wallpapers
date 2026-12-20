@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { ImagePlus, FolderInput, X, FolderSearch, Columns2, Images, Sparkles, FlaskConical, Check, RotateCcw, Trash2, ChevronDown, ScanSearch } from 'lucide-react';
+import { Upload, ImagePlus, FolderInput, X, FolderSearch, Columns2, Images, Sparkles, FlaskConical, Check, RotateCcw, Trash2, ChevronDown, ScanSearch } from 'lucide-react';
 import { api, useStore, mediaUrl, fileName, type MediaItem } from '../api';
 import { Btn, Segmented, SwitchRow, Toggle } from '../components/controls';
 import { ZoomView } from '../components/ZoomView';
@@ -36,6 +36,7 @@ export function UpscalePage({ initialFile, clearInitial }: { initialFile?: strin
   const [studio, setStudio] = useState<string | null>(null);
   const [advanced, setAdvanced] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
+  const [dropping, setDropping] = useState(false);
   useEffect(() => { api.invoke('upscale:models').then(setModels).catch(() => {}); }, []);
   useEffect(() => api.on('upscale:test', (p: any) => { if (p && p.stage) setTesting(p.stage); }), []);
   useEffect(() => { if (initialFile) { choose(initialFile); clearInitial?.(); } }, [initialFile]);
@@ -59,10 +60,15 @@ export function UpscalePage({ initialFile, clearInitial }: { initialFile?: strin
     if (result?.output) api.invoke('upscale:discard', result.output).catch(() => {});
     setStudio(null);
   }
-  const browseOne = async () => { const [f] = await api.invoke<string[]>('dialog:files', { title: 'Imagem para upscale' }); if (f) choose(f); };
   const addFiles = async () => {
-    const files = await api.invoke<string[]>('dialog:files', { title: 'Imagens para upscale', multi: true });
+    const files = await api.invoke<string[]>('dialog:files', { title: 'Imagens para upscale (pode marcar várias)', multi: true });
     if (files.length === 1) choose(files[0]); else if (files.length) setPending(files);
+  };
+  const IMG = /\.(png|jpe?g|webp|bmp|tiff?|avif)$/i;
+  const dropFiles = (e: React.DragEvent) => {
+    e.preventDefault(); setDropping(false);
+    const list = [...e.dataTransfer.files].map((f) => (window as any).cw.pathOf(f) as string).filter((p) => p && IMG.test(p));
+    if (list.length === 1) choose(list[0]); else if (list.length) setPending(list);
   };
   const addFolder = async () => {
     const f = await api.invoke<string | null>('dialog:folder', 'Pasta para upscale');
@@ -109,15 +115,20 @@ export function UpscalePage({ initialFile, clearInitial }: { initialFile?: strin
         : file ? { before: mediaUrl(file), after: null, labels: ['', ''] as [string, string], title: fileName(file) } : null;
 
   return (
-    <div className="page">
+    <div className={`page ${dropping ? 'dropping' : ''}`}
+      onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDropping(true); } }}
+      onDragLeave={(e) => { if (e.currentTarget === e.target) setDropping(false); }}
+      onDrop={dropFiles}>
+      {dropping && <div className="drop-hint"><Upload size={28} /> Solte as imagens para o upscale</div>}
       <div className="page-head">
         <div>
           <h1>Upscale 4K</h1>
-          <p>Diga que tipo de imagem é e quanto quer melhorar; o app escolhe o modelo. Veja o resultado antes de manter. O original nunca muda.</p>
+          <p>Escolha uma ou várias imagens (ou arraste do Explorer), diga que tipo de imagem é e quanto quer melhorar; o app escolhe o modelo. O original nunca muda.</p>
         </div>
         <div className="actions">
-          <Btn className="primary" onClick={() => setPicking('one')}><Images size={16} /> Escolher da galeria</Btn>
-          <Btn onClick={browseOne}><ImagePlus size={16} /> Do computador</Btn>
+          <Btn className="primary" onClick={() => setPicking('many')}><Images size={16} /> Da galeria</Btn>
+          <Btn onClick={addFiles}><ImagePlus size={16} /> Do computador</Btn>
+          <Btn onClick={addFolder}><FolderInput size={16} /> Pasta inteira</Btn>
         </div>
       </div>
 
@@ -163,10 +174,11 @@ export function UpscalePage({ initialFile, clearInitial }: { initialFile?: strin
             <div className="empty-state" style={{ border: 0, minHeight: 420 }}>
               <ScanSearch size={36} />
               <h3>Escolha uma imagem</h3>
-              <p>Uma imagem por vez tem prévia, teste rápido e a opção de refazer. Para várias de uma vez, use os botões abaixo.</p>
+              <p>Marque uma ou várias. Com uma, você vê a prévia, testa num pedaço e pode refazer. Com várias, todas entram na fila de uma vez e você compara cada uma na lista abaixo.</p>
               <div className="row" style={{ gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
-                <Btn className="primary" onClick={() => setPicking('one')}><Images size={16} /> Da galeria</Btn>
-                <Btn onClick={browseOne}><ImagePlus size={16} /> Do computador</Btn>
+                <Btn className="primary" onClick={() => setPicking('many')}><Images size={16} /> Da galeria</Btn>
+                <Btn onClick={addFiles}><ImagePlus size={16} /> Do computador</Btn>
+                <Btn onClick={addFolder}><FolderInput size={16} /> Pasta inteira</Btn>
               </div>
             </div>
           )}
@@ -205,7 +217,7 @@ export function UpscalePage({ initialFile, clearInitial }: { initialFile?: strin
           </div>
 
           <div className="panel">
-            <button className="adv-head" onClick={() => setAdvanced((v) => !v)}><span className="grow">Avançado e várias imagens</span><ChevronDown size={15} style={{ transform: advanced ? 'rotate(180deg)' : 'none', transition: 'transform .3s var(--spring)' }} /></button>
+            <button className="adv-head" onClick={() => setAdvanced((v) => !v)}><span className="grow">Avançado</span><ChevronDown size={15} style={{ transform: advanced ? 'rotate(180deg)' : 'none', transition: 'transform .3s var(--spring)' }} /></button>
             {advanced && (
               <div className="stack" style={{ marginTop: 12 }}>
                 <div className="field">
@@ -219,11 +231,6 @@ export function UpscalePage({ initialFile, clearInitial }: { initialFile?: strin
                 </div>
                 <SwitchRow title="Usar a versão 4K nos monitores" desc="Quando existir, a versão da pasta _4K entra no lugar da original." on={state.config.global.preferUpscaled} onChange={(v) => setGlobal({ preferUpscaled: v })} />
                 <SwitchRow title="Em lote, pular as que já são grandes" desc="Não reprocessa o que já tem a resolução alvo." on={u.skipIfLarger} onChange={(v) => set({ skipIfLarger: v })} />
-                <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-                  <Btn className="sm" onClick={() => setPicking('many')}><Images size={14} /> Várias da galeria</Btn>
-                  <Btn className="sm" onClick={addFiles}><ImagePlus size={14} /> Várias do computador</Btn>
-                  <Btn className="sm" onClick={addFolder}><FolderInput size={14} /> Pasta inteira</Btn>
-                </div>
               </div>
             )}
           </div>
