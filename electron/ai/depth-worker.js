@@ -1,6 +1,8 @@
 'use strict';
 // Utility process hosting onnxruntime + Depth Anything. It only exists while depth
 // maps are being made: when it exits, the runtime and the model leave RAM/VRAM.
+// Below-normal priority: making a depth map never makes the desktop or a game stutter.
+try { const os = require('os'); os.setPriority(0, os.constants.priority.PRIORITY_BELOW_NORMAL); } catch (_) { /* not allowed */ }
 const core = require('./depth-core');
 
 process.parentPort.on('message', async (e) => {

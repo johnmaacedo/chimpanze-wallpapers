@@ -89,7 +89,7 @@ class Scheduler extends EventEmitter {
     const own = shown ? this.config.image(shown) : {};
     const g = own.look ? Object.assign({}, g0, own.look) : g0;
     const out = this.rendererSettings0(cfg, g);
-    if (own.blink === false) out.parallaxBlink = false;
+    out.parallax = !!shown && this.depthFor(shown);
     return out;
   }
 
@@ -98,13 +98,11 @@ class Scheduler extends EventEmitter {
       fit: cfg.fit || 'cover',
       kenBurns: !!cfg.kenBurns && !g.reduceMotion,
       intensity: Number(g.transitionIntensity) || 1,
-      parallax: this.parallaxOn(),
       parallaxStrength: clampNum(g.parallaxStrength, 0.1, 3, 1),
       parallaxSpeed: clampNum(g.parallaxSpeed, 0.1, 4, 1),
       parallaxStyle: PAR_STYLES.includes(g.parallaxStyle) ? g.parallaxStyle : 'orbit',
       parallaxPreset: PAR_PRESETS.includes(g.parallaxPreset) ? g.parallaxPreset : 'auto',
       parallaxMotion: g.parallaxMotion === 'auto' || PAR_STYLES.includes(g.parallaxMotion) ? g.parallaxMotion : 'auto',
-      parallaxBlink: g.parallaxBlink !== false && !g.reduceMotion,
       parallaxDolly: clampNum(g.parallaxDolly, 0, 3, 1),
       parallaxFocus: clampNum(g.parallaxFocus, 0, 1, 0.35),
       parallaxBlur: clampNum(g.parallaxBlur, 0, 1, 0.2),
@@ -112,27 +110,51 @@ class Scheduler extends EventEmitter {
     };
   }
 
-  /** 2.5D depth parallax: one global switch for every monitor (needs the depth model). */
+  /** The 3D can run at all (model installed, motion not reduced). */
+  depthAvail() {
+    return !this.config.global.reduceMotion && depth.exists();
+  }
+
+  /** The global switch "Profundidade 3D em todos os wallpapers" (off by default). */
   parallaxOn() {
-    const g = this.config.global;
-    return !!g.parallax && !g.reduceMotion && depth.exists();
+    return !!this.config.global.parallax && this.depthAvail();
   }
 
-  /** Depth maps (and the eyes found with them) feed both the parallax and the blink. */
+  /**
+   * Is this picture shown in 3D? Off unless the user asked for it: either for every wallpaper
+   * (global switch) or for this one picture (config.images[..].depth === true). A picture can
+   * also be excluded with depth === false while the global switch is on.
+   */
+  depthFor(file) {
+    if (!file || !this.depthAvail()) return false;
+    const o = this.config.image(file);
+    return o.depth === true || (!!this.config.global.parallax && o.depth !== false);
+  }
+
+  /** Some picture may need depth maps (the global switch, or one picture switched on). */
   depthOn() {
-    const g = this.config.global;
-    return (!!g.parallax || g.parallaxBlink !== false) && !g.reduceMotion && depth.exists();
+    if (!this.depthAvail()) return false;
+    if (this.config.global.parallax) return true;
+    return Object.values(this.config.data.images || {}).some((o) => o && o.depth === true);
   }
 
-  /** Per-picture choices: 3D switched off for it, and which cut variant it uses. */
+  /** A monitor is showing a picture in 3D right now (the mouse is only followed then). */
+  anyDepthShown() {
+    return this.monitors.monitors.some((m) => {
+      const c = this.config.monitor(m.id);
+      return this.hosts.get(m.id) && this.depthFor(c.fixed || c.current);
+    });
+  }
+
+  /** Per-picture choices: whether it is in 3D, and which cut variant it uses. */
   imgDepth(file) {
     const o = this.config.image(file);
-    return { off: o.depth === false, cut: o.cut || 0 };
+    return { off: !this.depthFor(file), cut: o.cut || 0 };
   }
 
-  /** The picture needs no depth map at all (3D off for it and no blinking). */
+  /** The picture needs no depth map at all (not in 3D). */
   noDepthFor(file) {
-    return this.imgDepth(file).off && (this.config.global.parallaxBlink === false || this.config.image(file).blink === false);
+    return !this.depthFor(file);
   }
 
   /** The file actually put on screen for a picture (4K or edited version). */
@@ -168,8 +190,8 @@ class Scheduler extends EventEmitter {
     depth.get(file, variant).then((r) => {
       const s = this.st(id);
       const host = this.hosts.get(id);
-      if (tok !== s.showToken || !host || !this.depthOn()) return;
-      host.depth({ url, depthUrl: mediaUrl(r.depth), plateUrl: mediaUrl(r.plate), lidsUrl: r.lids ? mediaUrl(r.lids) : null, analysis: r.analysis });
+      if (tok !== s.showToken || !host || !this.depthAvail()) return;
+      host.depth({ url, depthUrl: mediaUrl(r.depth), plateUrl: mediaUrl(r.plate), analysis: r.analysis });
     }).catch((err) => {
       if (!this._depthWarned) { this._depthWarned = true; log.warn('depth: não consegui gerar o mapa', err.message); }
     });
@@ -269,7 +291,10 @@ class Scheduler extends EventEmitter {
         this.next(mon.id).catch((err) => log.error('scheduler: troca automática', err));
       }
     }
-    this.emit('tick', this.snapshot());
+    // The UI counts down on its own: only send the state when something in it changed.
+    const snap = this.snapshot();
+    const sig = JSON.stringify(snap.monitors) + snap.globalPaused;
+    if (sig !== this._lastTick) { this._lastTick = sig; this.emit('tick', snap); }
   }
 
   async pickNext(id, dir = 1) {
@@ -279,7 +304,7 @@ class Scheduler extends EventEmitter {
     if (!items.length) throw new Error('A pasta deste monitor não tem imagens ou vídeos suportados.');
     const paths = items.map((i) => i.path);
     const safe = this.safeOn();
-    if (safe) nsfw.scanFiles(paths); // the rest of the folder is checked in the background
+    if (safe) nsfw.scanFiles(paths).catch(() => {}); // the rest of the folder is checked in the background
     const hiddenAll = () => new Error('Todos os wallpapers desta pasta estão escondidos pelo modo seguro.');
     if (cfg.order === 'sequential') {
       let idx = paths.indexOf(cfg.current);
@@ -395,9 +420,9 @@ class Scheduler extends EventEmitter {
       const host = this.hosts.get(id);
       if (tok !== s.showToken || !host) return;
       host.setSettings(this.rendererSettings(cfg, file));
-      host.show(d ? Object.assign({ depthUrl: mediaUrl(d.depth), plateUrl: mediaUrl(d.plate), lidsUrl: d.lids ? mediaUrl(d.lids) : null, analysis: d.analysis }, msg) : msg);
+      host.show(d ? Object.assign({ depthUrl: mediaUrl(d.depth), plateUrl: mediaUrl(d.plate), analysis: d.analysis }, msg) : msg);
     };
-    if (type === 'image' && this.depthOn() && !this.noDepthFor(file)) {
+    if (type === 'image' && this.depthFor(file)) {
       const ready = depth.cached(shown, io.cut);
       if (ready) send(ready);
       else if (opts.instant) { send(null); this.lateDepth(id, shown, tok, msg.url, io.cut); }

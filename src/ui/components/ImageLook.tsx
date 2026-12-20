@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ChevronDown, Eye, RotateCcw, SlidersHorizontal } from 'lucide-react';
+import { ChevronDown, RotateCcw, SlidersHorizontal } from 'lucide-react';
 import { api, useStore } from '../api';
 import { Btn, Toggle } from './controls';
 
@@ -7,20 +7,20 @@ import { Btn, Toggle } from './controls';
 export interface ImageLookCfg {
   parallaxPreset?: string; parallaxMotion?: string; parallaxStrength?: number; parallaxSpeed?: number;
 }
-interface LookInfo { look: ImageLookCfg | null; blink: boolean }
+interface LookInfo { look: ImageLookCfg | null }
 
 const PRESETS = [['auto', 'Automático'], ['anime', 'Anime'], ['landscape', 'Paisagem'], ['real', 'Pessoas reais']] as const;
 const MOTIONS = [['auto', 'Automático'], ['orbit', 'Órbita'], ['walk', 'Caminhada'], ['travel', 'Travelling'], ['dolly', 'Aproximação'], ['float', 'Flutuar'], ['breathe', 'Respiração'], ['sway', 'Balanço']] as const;
 
 /**
  * "Ajustes próprios desta imagem": each wallpaper keeps its own depth preset, camera
- * movement, strength, speed and whether its eyes blink. Saved with the picture; the
+ * movement, strength and speed. Saved with the picture; the
  * monitors showing it change at once.
  */
 export function ImageLook({ file, startOpen = false }: { file: string; startOpen?: boolean }) {
   const { state, toast } = useStore();
   const entry = state?.config.images?.[file.toLowerCase()] as any;
-  const sig = JSON.stringify([entry?.look, entry?.blink]);
+  const sig = JSON.stringify(entry?.look);
   const [info, setInfo] = useState<LookInfo | null>(null);
   const [open, setOpen] = useState(startOpen);
   useEffect(() => {
@@ -32,7 +32,7 @@ export function ImageLook({ file, startOpen = false }: { file: string; startOpen
   const g = state.config.global;
   const own = !!info.look;
   const look = info.look || {};
-  const send = async (patch: { look?: ImageLookCfg | null; blink?: boolean }) => {
+  const send = async (patch: { look?: ImageLookCfg | null }) => {
     try { setInfo(await api.invoke<LookInfo>('image:look:set', file, patch)); } catch (e: any) { toast({ kind: 'error', title: 'Não deu para salvar', message: e.message }); }
   };
   const set = (patch: ImageLookCfg) => send({ look: { ...look, ...patch } });
@@ -40,7 +40,6 @@ export function ImageLook({ file, startOpen = false }: { file: string; startOpen
   const motion = look.parallaxMotion || g.parallaxMotion || 'auto';
   const strength = look.parallaxStrength ?? g.parallaxStrength ?? 1;
   const speed = look.parallaxSpeed ?? g.parallaxSpeed ?? 1;
-  const globalBlinkOff = g.parallaxBlink === false;
 
   return (
     <div className={`img-look ${open ? 'open' : ''} ${own ? 'own' : ''}`}>
@@ -48,7 +47,6 @@ export function ImageLook({ file, startOpen = false }: { file: string; startOpen
         <SlidersHorizontal size={14} />
         <span className="grow">Ajustes próprios desta imagem</span>
         {own && <span className="chip-on">ativos</span>}
-        {!info.blink && <span className="chip-on off">sem piscar</span>}
         <ChevronDown size={14} className="chev" />
       </button>
       {open && (
@@ -68,11 +66,6 @@ export function ImageLook({ file, startOpen = false }: { file: string; startOpen
               <Btn className="sm ghost" onClick={() => send({ look: null })}><RotateCcw size={13} /> Voltar ao padrão dos monitores</Btn>
             </>
           ) : <span className="small muted">Desligado: esta imagem segue o que está na página Monitores.</span>}
-          <label className="row small" style={{ gap: 8, marginTop: 4 }} title={globalBlinkOff ? 'O piscar está desligado para todos na página Monitores' : ''}>
-            <Toggle on={info.blink && !globalBlinkOff} onChange={(v) => !globalBlinkOff && send({ blink: v })} label="Piscar os olhos nesta imagem" />
-            <Eye size={13} /> <span className="grow">Piscar os olhos nesta imagem</span>
-          </label>
-          {globalBlinkOff && <span className="small muted">O piscar está desligado para todos (página Monitores).</span>}
         </div>
       )}
     </div>

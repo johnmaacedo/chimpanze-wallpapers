@@ -57,7 +57,7 @@ export function SafeModePanel() {
         <div>
           <h3 style={{ margin: 0 }}>{on ? <ShieldCheck size={16} className="h-ico" /> : <ShieldOff size={16} className="h-ico" />} Modo seguro</h3>
           <span className="muted small">
-            Esconde das listas e pula na troca automática os wallpapers com nudez explícita. A verificação roda no seu PC e cada imagem só é analisada uma vez.
+            Esconde das listas e pula na troca automática os wallpapers sexualizados ou com nudez. A verificação roda no seu PC e cada imagem só é analisada uma vez.
             {key && <> Atalho: <b>{key}</b>.</>}
           </span>
         </div>
@@ -65,7 +65,7 @@ export function SafeModePanel() {
       </div>
       {!installed ? (
         <div className="row" style={{ marginTop: 12, flexWrap: 'wrap' }}>
-          <span className="small muted grow">Precisa do detector de nudez (cerca de {Math.round((comp?.size || 92274688) / 1048576)} MB, baixado uma vez).</span>
+          <span className="small muted grow">Precisa do detector de conteúdo adulto (cerca de {Math.round((comp?.size || 90543085) / 1048576)} MB, baixado uma vez).</span>
           <Btn className="sm primary" disabled={downloading} onClick={install}><Download size={13} /> Baixar e ligar</Btn>
           {comp?.job?.stage && <div className="comp-bar" style={{ flexBasis: '100%' }}><i style={{ width: `${Math.round((comp.job.progress || 0) * 100)}%` }} /><span>{comp.job.stage}</span></div>}
           {comp?.job?.error && <span className="small" style={{ color: 'var(--danger)' }}>{comp.job.error}</span>}
@@ -73,14 +73,14 @@ export function SafeModePanel() {
       ) : (
         <div style={{ marginTop: 12, opacity: on ? 1 : 0.5, pointerEvents: on ? 'auto' : 'none', transition: 'opacity .3s' }}>
           <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
-            <span className="small muted">Sensibilidade</span>
-            <Segmented value={g.safeModeLevel || 'normal'} onChange={(v) => setGlobal({ safeModeLevel: v })}
-              options={[{ value: 'strict', label: 'Rígida' }, { value: 'normal', label: 'Normal' }, { value: 'relaxed', label: 'Branda' }]} />
+            <span className="small muted">{(g.safeModeLevel || 'suggestive') === 'suggestive' ? 'Esconde imagens sexualizadas e com nudez' : 'Esconde só imagens com nudez explícita'}</span>
+            <Segmented value={g.safeModeLevel || 'suggestive'} onChange={(v) => setGlobal({ safeModeLevel: v })}
+              options={[{ value: 'suggestive', label: 'Sugestivo' }, { value: 'explicit', label: 'Só nudez explícita' }]} />
           </div>
           {st?.scanning && (
             <div className="comp-bar">
               <i style={{ width: `${Math.round((st.scanning.done / Math.max(1, st.scanning.total)) * 100)}%` }} />
-              <span>Verificando {st.scanning.done} de {st.scanning.total} imagens…</span>
+              <span>Verificando {st.scanning.done} de {st.scanning.total} imagens… (ficam escondidas até serem verificadas)</span>
             </div>
           )}
           <span className="small muted" style={{ display: 'block', marginTop: 8 }}>

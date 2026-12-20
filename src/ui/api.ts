@@ -22,9 +22,9 @@ export interface GlobalCfg {
   transitionsOff: string[];
   /** 2.5D depth parallax on every wallpaper (one switch for all monitors). */
   parallax?: boolean; parallaxStrength?: number; parallaxMouse?: boolean;
-  parallaxPreset?: 'auto' | 'anime' | 'landscape' | 'real' | 'custom'; parallaxMotion?: string; parallaxBlink?: boolean; parallaxSpeed?: number; parallaxStyle?: 'orbit' | 'walk' | 'travel' | 'dolly' | 'float' | 'breathe' | 'sway'; parallaxDolly?: number; parallaxFocus?: number; parallaxBlur?: number;
+  parallaxPreset?: 'auto' | 'anime' | 'landscape' | 'real' | 'custom'; parallaxMotion?: string; parallaxSpeed?: number; parallaxStyle?: 'orbit' | 'walk' | 'travel' | 'dolly' | 'float' | 'breathe' | 'sway'; parallaxDolly?: number; parallaxFocus?: number; parallaxBlur?: number;
   /** Modo seguro: wallpapers with explicit nudity leave the lists and the rotation. */
-  safeMode?: boolean; safeModeLevel?: 'strict' | 'normal' | 'relaxed';
+  safeMode?: boolean; safeModeLevel?: 'suggestive' | 'explicit';
   chatgpt: { autoType?: boolean; autoSend?: boolean; newChat?: boolean };
   upscale: { mode: string; level?: string; fidelity?: number | null; animeModel: string; photoModel: string; artModel: string; target: string; format: string; gpu: string; skipIfLarger: boolean };
   editPresets: { name: string; adj: any }[];
@@ -35,7 +35,7 @@ export interface GlobalCfg {
 export interface SchedState { monitors: Record<string, { nextAt: number; occluded: boolean; error: string; busy: boolean; historySize: number }>; globalPaused: boolean; now: number }
 export interface AppState {
   version: string; platform: string; raisedDesktop: boolean; depthModel?: boolean; monitors: Monitor[]; offline: OfflineMonitor[];
-  config: { global: GlobalCfg; monitors: Record<string, MonitorCfg>; images?: Record<string, { depth?: false; cut?: number; look?: Record<string, any>; blink?: false; fix?: number; music?: { id: string; title: string; channel?: string; length?: string }; musicCat?: string; safe?: 'show' | 'hide' }>; migratedFrom?: string };
+  config: { global: GlobalCfg; monitors: Record<string, MonitorCfg>; images?: Record<string, { depth?: boolean; cut?: number; look?: Record<string, any>; fix?: number; safe?: 'show' | 'hide' }>; migratedFrom?: string };
   scheduler: SchedState; compact: boolean; tools: { upscaler: boolean; models: string[] };
   logFile: string | null; migratedFrom: string | null;
   /** Nudity detector of the safe mode: installed, and the background check in progress. */

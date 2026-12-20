@@ -39,20 +39,6 @@ uniform vec4 uToPar;
 uniform vec2 uFromPar2; // x = focus (depth that stays still), y = background blur 0..1
 uniform vec2 uToPar2;
 float parFocus = 0.35;
-// Blinking: each eye as centre + half size in picture-height units (y down) and
-// lash band + tilt angle, how closed it is (0 open .. 1 shut), and the "lids"
-// picture (eyes painted over with skin).
-uniform sampler2D uFromLids;
-uniform sampler2D uToLids;
-uniform vec4 uFromEye[6];
-uniform vec4 uToEye[6];
-uniform float uFromBlink[6];
-uniform float uToBlink[6];
-uniform vec4 uFromLash[6]; // x,y = upper lash band (0..1 from the top of the eye), z = tilt (radians)
-uniform vec4 uToLash[6];
-uniform int uFromEyes;
-uniform int uToEyes;
-
 #define PI 3.14159265359
 float p;
 
@@ -108,76 +94,7 @@ vec4 texAt(sampler2D tex, vec2 s, float lod, float mips) {
   return texture(tex, t);
 }
 
-// Blink drawn only with the picture's own pixels (no invented skin):
-//  - the eyelid is the real skin above the lashes, stretched down like a lid closing;
-//  - the lash strokes travel with its edge; the eye stays where it is and is covered from
-//    the top, and what is left under the lashes turns into the skin below the eye once shut;
-//  - the movement fades to nothing at the corners of the eye and at the top of the lid, so
-//    there is no seam anywhere around it, and the closed line bows down like a drawn closed eye.
-vec3 eyePx(sampler2D tex, vec4 e, float cs, float sn, float ar, float u, float v, float lod, float mips) {
-  vec2 loc = vec2((u - 0.5) * 2.0 * e.z, (v - 0.5) * 2.0 * e.w);
-  vec2 q = e.xy + vec2(loc.x * cs - loc.y * sn, loc.x * sn + loc.y * cs);
-  return texAt(tex, vec2(q.x / ar, 1.0 - q.y), lod, mips).rgb;
-}
-float lashness(vec3 o) {
-  float chroma = max(o.r, max(o.g, o.b)) - min(o.r, min(o.g, o.b));
-  return (1.0 - smoothstep(0.2, 0.42, dot(o, vec3(0.299, 0.587, 0.114)))) * (1.0 - smoothstep(0.16, 0.32, chroma));
-}
-vec3 blinkAt(vec3 c, sampler2D tex, sampler2D lids, vec2 s, float lod, float mips, int which, float ar) {
-  int n = which == 0 ? uFromEyes : uToEyes;
-  for (int i = 0; i < 6; i++) {
-    if (i >= n) break;
-    vec4 e = which == 0 ? uFromEye[i] : uToEye[i];   // cx, cy, half w, half h
-    vec4 l = which == 0 ? uFromLash[i] : uToLash[i]; // lash top, lash bottom, angle
-    float k = which == 0 ? uFromBlink[i] : uToBlink[i];
-    if (k < 0.002) continue;
-    // Into the eye's own frame (turned with the head): u across, v down, 0..1.
-    vec2 p = vec2(s.x * ar, 1.0 - s.y) - e.xy;
-    float cs = cos(l.z); float sn = sin(l.z);
-    vec2 loc = vec2(p.x * cs + p.y * sn, -p.x * sn + p.y * cs);
-    float u = loc.x / (2.0 * e.z) + 0.5;
-    float v = loc.y / (2.0 * e.w) + 0.5;
-    float v0 = l.x - 0.55; // the lid starts stretching here (skin above the eye)
-    if (u < -0.14 || u > 1.14 || v < v0 || v > 1.02) continue;
-    // Full travel in the middle of the eye, easing to none at its corners: the closed
-    // line bows down like a drawn closed eye instead of dropping as a straight bar.
-    float wu = pow(sin(3.14159265 * clamp((u + 0.14) / 1.28, 0.0, 1.0)), 0.7);
-    float shift = k * max(0.0, 0.8 - l.y) * wu;
-    if (shift < 0.0004) continue;
-    // Inside the eye from corner to corner (the white of the eye must go even where the lid barely moves).
-    float inEye = smoothstep(-0.06, 0.06, u) * smoothstep(1.06, 0.94, u);
-    float top = l.x + shift; float bot = l.y + shift;
-    if (v < top) {
-      // The lid: real skin from above the lashes, stretched down.
-      c = eyePx(tex, e, cs, sn, ar, u, v0 + (v - v0) * (l.x - v0) / (top - v0), lod, mips);
-    } else if (v < bot) {
-      // The lash band, taken from where it is drawn.
-      float sv = v - shift;
-      vec3 b = eyePx(tex, e, cs, sn, ar, u, sv, lod, mips);
-      float ly = lashness(b);
-      // Is this bit above the lash stroke (lid side) or under it (eye side)?
-      float over = 0.0; float below = 0.0;
-      for (int j = 1; j <= 5; j++) {
-        over = max(over, lashness(eyePx(tex, e, cs, sn, ar, u, mix(sv, l.x, float(j) / 5.0), lod, mips)));
-        below = max(below, lashness(eyePx(tex, e, cs, sn, ar, u, mix(sv, l.y, float(j) / 5.0), lod, mips)));
-      }
-      vec3 lidSkin = eyePx(tex, e, cs, sn, ar, u, l.x - 0.05, lod, mips);
-      vec3 cheek = eyePx(tex, e, cs, sn, ar, u, 1.08, lod, mips);
-      vec3 under = mix(c, cheek, smoothstep(0.5, 0.95, k)); // the eye, gone once shut
-      // Where no lash stroke closes the lid below (past the end of the lashes), the lid
-      // melts into what is there instead of ending in a straight edge.
-      vec3 lid = mix(lidSkin, c, smoothstep(bot - 0.1, bot, v) * (1.0 - smoothstep(0.25, 0.6, below)));
-      c = mix(mix(lid, under, smoothstep(0.25, 0.6, over)), b, ly);
-    } else if (v < 0.86) {
-      // Under the lashes, still inside the eye: covered by skin as it shuts.
-      vec3 cheek = eyePx(tex, e, cs, sn, ar, u, 1.08, lod, mips);
-      c = mix(c, cheek, smoothstep(0.75, 1.0, k) * inEye * (1.0 - lashness(c)) * (1.0 - smoothstep(0.78, 0.86, v)));
-    }
-  }
-  return c;
-}
-
-vec4 sampleMedia(sampler2D tex, vec2 size, vec2 uv, float zoom, vec2 pan, float mips, float lod, sampler2D dtex, sampler2D ptex, vec4 par, vec2 par2, sampler2D lids, int which) {
+vec4 sampleMedia(sampler2D tex, vec2 size, vec2 uv, float zoom, vec2 pan, float mips, float lod, sampler2D dtex, sampler2D ptex, vec4 par, vec2 par2) {
   parFocus = par2.x;
   vec2 sc = fitScale(size);
   vec2 q = (uv - 0.5) * sc / zoom + 0.5 + pan;
@@ -197,12 +114,12 @@ vec4 sampleMedia(sampler2D tex, vec2 size, vec2 uv, float zoom, vec2 pan, float 
     // Depth of field blurs only the plate (characters removed), so no halo of
     // the character's colours bleeds into the background around it.
     if (bl > 0.01) bg = mix(bg, textureLod(ptex, pt, bl + lod).rgb, clamp(bl, 0.0, 1.0));
-    vec3 fg = blinkAt(texAt(tex, sf, lod, mips).rgb, tex, lids, sf, lod, mips, which, size.x / max(size.y, 1.0));
+    vec3 fg = texAt(tex, sf, lod, mips).rgb;
     return vec4(mix(bg, fg, a), 1.0);
   }
   if (inside || uFit == 0 || uFit == 2) {
     q = clamp(q, 0.0, 1.0);
-    return vec4(blinkAt(texAt(tex, q, lod, mips).rgb, tex, lids, q, lod, mips, which, size.x / max(size.y, 1.0)), 1.0);
+    return vec4(texAt(tex, q, lod, mips).rgb, 1.0);
   }
   // Letterbox area (contain/center): blurred, darkened cover of the same image.
   float ca = uRes.x / uRes.y; float ma = size.x / max(size.y, 1.0);
@@ -214,9 +131,9 @@ vec4 sampleMedia(sampler2D tex, vec2 size, vec2 uv, float zoom, vec2 pan, float 
 
 vec4 getFromL(vec2 uv, float lod) {
   if (uHasFrom < 0.5) return vec4(0.0, 0.0, 0.0, 1.0);
-  return sampleMedia(uFrom, uFromSize, uv, uFromZoom, uFromPan, uFromMips, lod, uFromDepth, uFromPlate, uFromPar, uFromPar2, uFromLids, 0);
+  return sampleMedia(uFrom, uFromSize, uv, uFromZoom, uFromPan, uFromMips, lod, uFromDepth, uFromPlate, uFromPar, uFromPar2);
 }
-vec4 getToL(vec2 uv, float lod) { return sampleMedia(uTo, uToSize, uv, uToZoom, uToPan, uToMips, lod, uToDepth, uToPlate, uToPar, uToPar2, uToLids, 1); }
+vec4 getToL(vec2 uv, float lod) { return sampleMedia(uTo, uToSize, uv, uToZoom, uToPan, uToMips, lod, uToDepth, uToPlate, uToPar, uToPar2); }
 vec4 getFrom(vec2 uv) { return getFromL(uv, 0.0); }
 vec4 getTo(vec2 uv) { return getToL(uv, 0.0); }
 vec2 zoomUv(vec2 uv, float z) { return (uv - 0.5) / z + 0.5; }

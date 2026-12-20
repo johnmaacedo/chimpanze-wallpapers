@@ -31,11 +31,11 @@ Function CwComponentsPage
   ${If} $CwDlg == error
     Abort
   ${EndIf}
-  ${NSD_CreateLabel} 0 0 100% 44u "Requisitos: Windows 10 ou 11 de 64 bits. Para as funções de IA, placa de vídeo com DirectX 12 (NVIDIA recomendada) e internet para baixar os recursos abaixo. Opcional: o app do ChatGPT (Microsoft Store) para Expandir/Editar com o ChatGPT e uma conta do YouTube para a música dos wallpapers."
+  ${NSD_CreateLabel} 0 0 100% 44u "Requisitos: Windows 10 ou 11 de 64 bits. Para as funções de IA, placa de vídeo com DirectX 12 (NVIDIA recomendada) e internet para baixar os recursos abaixo. Opcional: o app do ChatGPT (Microsoft Store) para Expandir/Editar com o ChatGPT."
   Pop $0
   ${NSD_CreateLabel} 0 48u 100% 20u "Recursos de IA (baixados pelo app na primeira vez que ele abrir). Desmarque o que não quiser agora: dá para baixar depois em Ajustes > Recursos de IA."
   Pop $0
-  ${NSD_CreateCheckbox} 8u 72u 100% 12u "Profundidade 3D, recorte de personagens e piscar dos olhos (295 MB)"
+  ${NSD_CreateCheckbox} 8u 72u 100% 12u "Profundidade 3D, recorte de personagens e borracha com IA (295 MB)"
   Pop $CwChkDepth
   ${NSD_SetState} $CwChkDepth $CwDepth
   ${NSD_CreateCheckbox} 8u 88u 100% 12u "Upscale 4K com IA (244 MB)"

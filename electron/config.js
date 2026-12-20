@@ -21,12 +21,11 @@ function defaultGlobal() {
     transitionMs: 1600,
     transitionIntensity: 1,
     transitionsOff: ['slices'],
-    parallax: true, // 2.5D depth parallax on every wallpaper
+    parallax: false, // 2.5D depth parallax (off until the user switches it on)
     parallaxStrength: 1, // 0.1–3: how far the layers travel
     parallaxSpeed: 1, // 0.1–4: camera loop speed (1× = 12 s per loop)
     parallaxPreset: 'auto', // auto (each picture analysed) | anime | landscape | real | custom
     parallaxMotion: 'auto', // camera path in the presets: auto | orbit | walk | travel | dolly | float | breathe | sway
-    parallaxBlink: true, // anime characters blink now and then
     parallaxStyle: 'orbit', // orbit | walk | travel | dolly | float (custom only)
     parallaxDolly: 1, // 0–3: push-in depth of the camera path
     parallaxFocus: 0.35, // 0 = background still … 1 = nearest layer still
@@ -34,7 +33,7 @@ function defaultGlobal() {
     parallaxMouse: true,
     // Modo seguro: wallpapers with explicit nudity are left out of the lists and the rotation.
     safeMode: false,
-    safeModeLevel: 'normal', // strict | normal | relaxed (how sure the detector must be)
+    safeModeLevel: 'suggestive', // suggestive (sexualized + nudity) | explicit (only explicit nudity)
     chatgpt: { autoType: true, autoSend: true, newChat: true },
     easing: 'easeInOutCubic',
     preferUpscaled: true,
@@ -52,10 +51,8 @@ function defaultGlobal() {
     },
     editPresets: [],
     shortcuts: defaultShortcuts(), // global keyboard shortcuts (see shortcuts.js)
-    // Ambient music of the wallpaper on the main monitor (a YouTube video chosen per wallpaper).
     // Wallpaper folders kept in the Galeria (besides the ones the monitors use).
     folders: [],
-    music: { enabled: true, volume: 0.15, categories: [], follow: '' }, // follow: monitor id whose wallpaper sets the music ('' = main monitor) // categories: [{ id, name, tracks: [{ id, title, channel, length }] }]
     compactCorner: 'br',
     firstRunDone: false,
   };
@@ -108,7 +105,9 @@ class ConfigStore {
     }
     data.global = deepMerge(defaultGlobal(), data.global || {});
     // Settings of removed features (video AI) are dropped.
-    for (const k of ['animatedFolder', 'comfy', 'ollama']) delete data.global[k];
+    for (const k of ['animatedFolder', 'comfy', 'ollama', 'music']) delete data.global[k]; // music: removed in 1.9.1
+    // 1.8.1: the safe mode has two levels (the old strict/normal/relaxed become "suggestive").
+    if (!['suggestive', 'explicit'].includes(data.global.safeModeLevel)) data.global.safeModeLevel = 'suggestive';
     // 1.5.1: the parallax becomes a default feature (switched on once for everyone).
     if (!data.global.parallaxV151) {
       data.global.parallax = true;
@@ -122,8 +121,20 @@ class ConfigStore {
       data.global.parallaxSpeed = 1;
       data.global.parallaxV152 = true;
     }
+    // 1.9.0: the 3D depth effect starts switched off for everyone (it only runs when the user
+    // turns it on), and the eye blinking was removed.
+    if (!data.global.parallaxV190) {
+      data.global.parallax = false;
+      data.global.parallaxV190 = true;
+    }
+    delete data.global.parallaxBlink;
     data.monitors = data.monitors || {};
     data.images = data.images && typeof data.images === 'object' ? data.images : {};
+    for (const [k, o] of Object.entries(data.images)) {
+      if (!o || typeof o !== 'object') continue;
+      delete o.blink; delete o.music; delete o.musicCat;
+      if (!Object.keys(o).length) delete data.images[k];
+    }
     for (const id of Object.keys(data.monitors)) {
       data.monitors[id] = Object.assign(defaultMonitor(id), data.monitors[id]);
     }
@@ -183,7 +194,7 @@ class ConfigStore {
     return m;
   }
 
-  /** Per-picture settings: { depth: false } = 3D off, { cut: n } = cut variant, { look } = its own movement, { blink: false }. */
+  /** Per-picture settings: { depth: true|false } = 3D on/off for it, { cut: n } = cut variant, { look } = its own movement. */
   image(file) {
     return (file && this.data.images[imageKey(file)]) || {};
   }
@@ -191,21 +202,17 @@ class ConfigStore {
   setImage(file, patch) {
     const key = imageKey(file);
     const next = Object.assign({}, this.data.images[key], patch);
-    if (next.depth !== false) delete next.depth;
+    if (next.depth !== false && next.depth !== true) delete next.depth; // true: 3D on for this picture; false: off; none: follows the global switch
     if (!next.cut) delete next.cut;
-    // Own look of this wallpaper (preset, movement, strength, speed) and "never blink here".
+    // Own look of this wallpaper (preset, movement, strength, speed).
     if (next.look && typeof next.look === 'object') {
       const l = {};
       for (const k of ['parallaxPreset', 'parallaxMotion']) if (typeof next.look[k] === 'string') l[k] = next.look[k];
       for (const k of ['parallaxStrength', 'parallaxSpeed']) if (Number.isFinite(next.look[k])) l[k] = next.look[k];
       if (Object.keys(l).length) next.look = l; else delete next.look;
     } else delete next.look;
-    if (next.blink !== false) delete next.blink;
-    // Its music: a YouTube video picked by the user.
-    if (next.music && typeof next.music === 'object' && /^[\w-]{11}$/.test(String(next.music.id || ''))) {
-      next.music = { id: next.music.id, title: String(next.music.title || '').slice(0, 200), channel: String(next.music.channel || '').slice(0, 120), length: String(next.music.length || '').slice(0, 12) };
-    } else delete next.music;
-    if (typeof next.musicCat !== 'string' || !next.musicCat) delete next.musicCat; // id of a music category
+    delete next.blink; // 1.9.0: the blinking was removed
+    delete next.music; delete next.musicCat; // 1.9.1: the wallpaper music was removed
     if (next.safe !== 'show' && next.safe !== 'hide') delete next.safe; // the user's own call for the safe mode
     if (!next.fix) delete next.fix; // when the cut was last corrected by hand
     if (Object.keys(next).length) this.data.images[key] = next; else delete this.data.images[key];

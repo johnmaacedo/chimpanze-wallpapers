@@ -1,12 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { FolderOpen, Images, Search, Sparkles, Box, Eye, X, Play, Pin, WandSparkles, Expand, Eraser, FolderSearch, CheckSquare, Scissors, FolderPlus, ImagePlus, Trash2, FolderInput, MonitorUp, ChevronLeft, Folder, Upload, ShieldCheck, ShieldOff, ShieldQuestion } from 'lucide-react';
+import { FolderOpen, Images, Search, Sparkles, Box, X, Play, Pin, WandSparkles, Expand, Eraser, FolderSearch, CheckSquare, Scissors, FolderPlus, ImagePlus, Trash2, FolderInput, MonitorUp, ChevronLeft, Folder, Upload, ShieldCheck, ShieldOff, ShieldQuestion } from 'lucide-react';
 import { api, useStore, folderName, type MediaItem } from '../api';
 import { Tile } from '../components/Tile';
 import { Lightbox } from '../components/Lightbox';
 import { Btn, Segmented } from '../components/controls';
 import { UpscaleConfirm } from '../components/UpscalePicker';
-import { useMusicCats } from '../components/Music';
 
 export function GalleryPage({ onEdit }: { onEdit: (p: string, tool?: string) => void }) {
   const { state, mediaVersion, toast } = useStore();
@@ -32,7 +31,6 @@ export function GalleryPage({ onEdit }: { onEdit: (p: string, tool?: string) => 
   const [anchor, setAnchor] = useState<number | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; item: MediaItem; index: number } | null>(null);
   const [openCut, setOpenCut] = useState(false);
-  const { cats } = useMusicCats();
   const { setGlobal, setMonitor } = useStore();
   const [subs, setSubs] = useState<string[]>([]);
   const [confirmTrash, setConfirmTrash] = useState<string[] | null>(null);
@@ -87,11 +85,16 @@ export function GalleryPage({ onEdit }: { onEdit: (p: string, tool?: string) => 
   }, [menu]);
 
   useEffect(() => { if (!folder && folders.length) setFolder(folders[0].folder); }, [folders, folder]);
+  // A new folder shows skeletons; a change inside the same folder (delete, move, edit, upscale)
+  // refreshes the list quietly, so the grid and the scroll position stay where they were.
+  const loadedFolder = useRef<string | null>(null);
   useEffect(() => {
     if (!folder) return;
     let alive = true;
-    setItems(null);
-    api.invoke<MediaItem[]>('media:list', folder, { keepHidden: true }).then((xs) => alive && setItems(xs)).catch(() => alive && setItems([]));
+    if (loadedFolder.current !== folder) setItems(null);
+    api.invoke<MediaItem[]>('media:list', folder, { keepHidden: true })
+      .then((xs) => { if (alive) { loadedFolder.current = folder; setItems(xs); } })
+      .catch(() => { if (alive) { loadedFolder.current = folder; setItems((cur) => cur || []); } });
     return () => { alive = false; };
   }, [folder, mediaVersion]);
   // The safe mode's background check answered more pictures: refresh quietly (no skeletons).
@@ -101,13 +104,14 @@ export function GalleryPage({ onEdit }: { onEdit: (p: string, tool?: string) => 
   }, [folder]);
   useEffect(() => { if (!safeOn) setShowHidden(false); }, [safeOn]);
   const hiddenCount = useMemo(() => (items || []).filter((i) => i.safe === 'hidden').length, [items]);
+  const pendingCount = useMemo(() => (items || []).filter((i) => i.safe === 'pending').length, [items]);
   const setSafe = async (files: string[], mode: 'show' | 'hide' | null) => {
     await api.invoke('image:safe:set', files, mode);
     toast({ kind: 'ok', title: mode === 'show' ? 'Sempre mostrar' : mode === 'hide' ? 'Sempre esconder' : 'O detector decide', message: `${files.length} imagem(ns) no modo seguro.` });
   };
 
   const shown = useMemo(() => (items || []).filter((i) =>
-    (showHidden || i.safe !== 'hidden') &&
+    (showHidden || !i.safe || i.safe === 'ok') &&
     (filter === 'all' || (filter === 'image' && i.type === 'image') || (filter === 'anim' && i.type !== 'image') || (filter === 'nok' && i.type === 'image' && !i.upscaled) || (filter === 'ed' && !!i.edited)) &&
     (!q || i.name.toLowerCase().includes(q.toLowerCase()))), [items, filter, q, showHidden]);
 
@@ -130,7 +134,14 @@ export function GalleryPage({ onEdit }: { onEdit: (p: string, tool?: string) => 
     await api.invoke('monitor:apply', id, item.path, { fix });
     toast({ kind: 'ok', title: fix ? 'Fixado no monitor' : 'Aplicado', message: item.name });
   };
-  const currents = new Set(state ? Object.values(state.config.monitors).map((c) => c.fixed || c.current) : []);
+  const currents = useMemo(() => new Set(state ? Object.values(state.config.monitors).map((c) => c.fixed || c.current) : []), [state]);
+  // Stable handlers for the tiles (they only re-render when their own item changes).
+  const latest = useRef({ shown, toggle, setMenu, setOpen, setOpenCut });
+  latest.current = { shown, toggle, setMenu, setOpen, setOpenCut };
+  const tileOpen = useCallback((i: number) => { latest.current.setOpenCut(false); latest.current.setOpen(i); }, []);
+  const tileToggle = useCallback((i: number, shift: boolean) => latest.current.toggle(i, shift), []);
+  const tileMenu = useCallback((i: number, x: number, y: number) => { const it = latest.current.shown[i]; if (it) latest.current.setMenu({ x, y, item: it, index: i }); }, []);
+  const images = state?.config.images;
   const browse = async () => { const f = await api.invoke<string | null>('dialog:folder', 'Abrir pasta na galeria'); if (f) setFolder(f); };
   const upscaleAll = async () => {
     const list = shown.filter((i) => i.type === 'image' && !i.upscaled).map((i) => i.path);
@@ -221,19 +232,19 @@ export function GalleryPage({ onEdit }: { onEdit: (p: string, tool?: string) => 
       ) : (
         <div className="gallery">
           {(items ? shown : Array.from({ length: 12 }).map((_, i) => ({ path: `sk-${i}`, name: '', type: 'image' } as MediaItem))).map((it, i) => (
-            items ? <Tile key={it.path} item={it} index={i} current={currents.has(it.path)} onOpen={() => { setOpenCut(false); setOpen(i); }}
-              selected={sel.has(it.path)} selecting={sel.size > 0} onToggle={(shift) => toggle(i, shift)} onMenu={(x, y) => setMenu({ x, y, item: it, index: i })} />
+            items ? <Tile key={it.path} item={it} index={i} current={currents.has(it.path)} dimg={images?.[it.path.toLowerCase()]} onOpen={tileOpen}
+              selected={sel.has(it.path)} selecting={sel.size > 0} onToggle={tileToggle} onMenu={tileMenu} />
               : <div key={it.path} className="tile"><div className="skeleton" /></div>
           ))}
         </div>
       )}
-      {safeOn && hiddenCount > 0 && (
+      {safeOn && hiddenCount + pendingCount > 0 && (
         <div className="row small muted" style={{ marginTop: 14, gap: 8 }}>
-          <ShieldCheck size={14} /> {hiddenCount} escondida(s) pelo modo seguro.
+          <ShieldCheck size={14} /> {hiddenCount} escondida(s) pelo modo seguro{pendingCount ? `, ${pendingCount} ainda sendo verificada(s)` : ''}.
           <Btn className="sm ghost" onClick={() => setShowHidden((v) => !v)}>{showHidden ? 'Esconder de novo' : 'Ver borradas (para corrigir)'}</Btn>
         </div>
       )}
-      <div className="muted small" style={{ marginTop: 14 }}>{items ? `${shown.length} de ${items.length - (showHidden ? 0 : hiddenCount)} arquivos` : 'Carregando…'}{items && !sel.size ? ' · Ctrl+clique seleciona várias, botão direito abre as ações' : ''}</div>
+      <div className="muted small" style={{ marginTop: 14 }}>{items ? `${shown.length} de ${items.length - (showHidden ? 0 : hiddenCount + pendingCount)} arquivos` : 'Carregando…'}{items && !sel.size ? ' · Ctrl+clique seleciona várias, botão direito abre as ações' : ''}</div>
 
       <AnimatePresence>
         {sel.size > 0 && (
@@ -244,8 +255,6 @@ export function GalleryPage({ onEdit }: { onEdit: (p: string, tool?: string) => 
             <span className="sep" />
             <Btn className="sm" disabled={!pickedImages.length} title="Liga a profundidade 3D nas selecionadas" onClick={() => batch('3D ligado', (f) => api.invoke('image:depth:set', f, true))}><Box size={14} /> 3D ligar</Btn>
             <Btn className="sm" disabled={!pickedImages.length} title="Desliga a profundidade 3D nas selecionadas" onClick={() => batch('3D desligado', (f) => api.invoke('image:depth:set', f, false))}>3D desligar</Btn>
-            <Btn className="sm" disabled={!pickedImages.length} title="As selecionadas voltam a piscar" onClick={() => batch('Piscar ligado', (f) => api.invoke('image:look:set', f, { blink: true }))}><Eye size={14} /> Piscar</Btn>
-            <Btn className="sm" disabled={!pickedImages.length} title="As selecionadas não piscam mais" onClick={() => batch('Piscar desligado', (f) => api.invoke('image:look:set', f, { blink: false }))}>Sem piscar</Btn>
             <select className="select sm" value="" title="Move as selecionadas para outra pasta (as versões 4K/editadas vão junto)" onChange={(e) => { const v = e.target.value; if (v) moveTo([...sel], v); }}>
               <option value="">Mover para…</option>
               {moveTargets.map((f) => <option key={f} value={f}>{folderName(f)}</option>)}
@@ -254,11 +263,6 @@ export function GalleryPage({ onEdit }: { onEdit: (p: string, tool?: string) => 
             {confirmTrash
               ? <><b className="small" style={{ color: 'var(--danger)' }}>Mandar {confirmTrash.length} para a Lixeira?</b><Btn className="sm danger" onClick={() => doTrash(confirmTrash)}><Trash2 size={13} /> Sim, excluir</Btn><Btn className="sm ghost" onClick={() => setConfirmTrash(null)}>Não</Btn></>
               : <Btn className="sm ghost" title="Manda as selecionadas (e as versões 4K/editadas) para a Lixeira do Windows" onClick={() => setConfirmTrash([...sel])}><Trash2 size={13} /> Excluir</Btn>}
-            <select className="select sm" value="" title="Liga as selecionadas a uma categoria de música" disabled={!pickedImages.length} onChange={async (e) => { const v = e.target.value; if (!v) return; await api.invoke('music:setCat', pickedImages, v === '-' ? null : v); toast({ kind: 'ok', title: v === '-' ? 'Categoria de música removida' : 'Categoria de música aplicada', message: `${pickedImages.length} imagem(ns).` }); }}>
-              <option value="">♪ Categoria de música…</option>
-              {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              <option value="-">Sem categoria</option>
-            </select>
             <span className="grow" />
             <Btn className="sm ghost" onClick={() => setSel(new Set(shown.map((i) => i.path)))}><CheckSquare size={14} /> Todas</Btn>
             <Btn className="sm ghost" onClick={() => setSel(new Set())}><X size={14} /> Limpar</Btn>

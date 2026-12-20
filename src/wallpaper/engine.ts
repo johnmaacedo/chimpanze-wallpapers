@@ -18,9 +18,7 @@ export interface ShowMsg {
   depthUrl?: string;
   /** Background plate (characters removed) that fills what the camera uncovers. */
   plateUrl?: string;
-  /** The picture with its eyes painted over with skin (anime blinking). */
-  lidsUrl?: string | null;
-  /** 3D switched off for this one picture (it still blinks). */
+  /** 3D switched off for this one picture. */
   parOff?: boolean;
   /** What the picture is and how far it can move without artifacts (from the depth pass). */
   analysis?: ParAnalysis | null;
@@ -29,9 +27,7 @@ export interface ShowMsg {
 export interface ParAnalysis {
   kind: 'anime' | 'real' | 'landscape';
   count: number; cover: number; gap: number; busy: number; hair: number; band: number; style: ParStyle;
-  faces?: Box[]; eyes?: { cx: number; cy: number; hw: number; hh: number; ang: number; lash: [number, number]; face: number }[];
 }
-interface Box { x0: number; y0: number; x1: number; y1: number }
 export type ParMotion = 'auto' | ParStyle;
 export type ParPreset = 'auto' | 'anime' | 'landscape' | 'real' | 'custom';
 
@@ -128,11 +124,8 @@ class Media {
   url = '';
   depthTex: WebGLTexture | null = null;
   plateTex: WebGLTexture | null = null;
-  lidsTex: WebGLTexture | null = null;
   analysis: ParAnalysis | null = null;
   parOff = false;
-  /** Per face: when it blinks next, and the blink in progress (start, kind). */
-  blinks: { next: number; start: number; kind: 'single' | 'double' | 'wink'; eye: number }[] = [];
   /** When the depth map arrived (parallax fades in from there). */
   depthAt = 0;
   private video: HTMLVideoElement | null = null;
@@ -287,18 +280,17 @@ class Media {
   }
 
   /** Loads the packed depth map and the background plate used by the parallax. */
-  async loadDepth(url: string, plateUrl: string | undefined, fade: boolean, lidsUrl?: string | null): Promise<void> {
+  async loadDepth(url: string, plateUrl: string | undefined, fade: boolean): Promise<void> {
     const bitmap = async (u: string) => {
       const res = await fetch(u);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       return createImageBitmap(await res.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
     };
-    const [dbmp, pbmp, lbmp] = await Promise.all([
+    const [dbmp, pbmp] = await Promise.all([
       bitmap(url),
       plateUrl ? bitmap(plateUrl).catch(() => null) : Promise.resolve(null),
-      lidsUrl ? bitmap(lidsUrl).catch(() => null) : Promise.resolve(null),
     ]);
-    if (this.disposed) { dbmp.close(); pbmp?.close(); lbmp?.close(); return; }
+    if (this.disposed) { dbmp.close(); pbmp?.close(); return; }
     const gl = this.gl;
     const up = (tex: WebGLTexture | null, bmp: ImageBitmap, mips: boolean) => {
       const t = tex || gl.createTexture()!;
@@ -316,7 +308,6 @@ class Media {
     };
     this.depthTex = up(this.depthTex, dbmp, false);
     if (pbmp) this.plateTex = up(this.plateTex, pbmp, true);
-    if (lbmp) this.lidsTex = up(this.lidsTex, lbmp, false);
     this.depthAt = fade ? performance.now() : -1e9;
   }
 
@@ -325,7 +316,6 @@ class Media {
     try { this.gl.deleteTexture(this.tex); } catch (_) { /* ignore */ }
     if (this.depthTex) { try { this.gl.deleteTexture(this.depthTex); } catch (_) { /* ignore */ } }
     if (this.plateTex) { try { this.gl.deleteTexture(this.plateTex); } catch (_) { /* ignore */ } }
-    if (this.lidsTex) { try { this.gl.deleteTexture(this.lidsTex); } catch (_) { /* ignore */ } }
     if (this.video) { this.video.pause(); this.video.removeAttribute('src'); this.video.load(); this.video = null; }
     if (this.frame) { try { this.frame.close(); } catch (_) { /* ignore */ } }
     if (this.decoder) { try { this.decoder.close(); } catch (_) { /* ignore */ } }
@@ -334,6 +324,11 @@ class Media {
 
 /** Minimum time between frames when nothing but the slow idle animations moves (~60 fps). */
 const IDLE_FRAME_MS = 1000 / 60 - 1.5;
+/**
+ * The 3D camera loop is slow (12 s per turn): 30 frames a second look the same and halve the
+ * GPU work of the heaviest shader path (about 17 texture reads per pixel, on every monitor).
+ */
+const PAR_FRAME_MS = 1000 / 30 - 1.5;
 
 export class Engine {
   private gl: WebGL2RenderingContext;
@@ -362,8 +357,6 @@ export class Engine {
   private parMouse = true;
   private parPreset: ParPreset = 'auto';
   private parMotion: ParMotion = 'auto';
-  private parBlink = true;
-  private blinkTimer: any = 0;
   /** Camera path phase (radians), integrated so speed changes never jump. */
   private parPhase = 0;
   /** Global parallax amount, eased toward 0/1 when the switch changes. */
@@ -469,7 +462,7 @@ export class Engine {
     if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) fail(`link ${name}: ${gl.getProgramInfoLog(prog)}`);
     gl.detachShader(prog, vs); gl.detachShader(prog, fs);
     gl.deleteShader(vs); gl.deleteShader(fs);
-    const names = ['uFrom', 'uTo', 'uFromSize', 'uToSize', 'uRes', 'uProgress', 'uTime', 'uSeed', 'uFit', 'uFromZoom', 'uToZoom', 'uFromPan', 'uToPan', 'uHasFrom', 'uFromMips', 'uToMips', 'uIntensity', 'uMbSamples', 'uShutter', 'uFromDepth', 'uToDepth', 'uFromPlate', 'uToPlate', 'uFromPar', 'uToPar', 'uFromPar2', 'uToPar2', 'uFromLids', 'uToLids', 'uFromEye', 'uToEye', 'uFromBlink', 'uToBlink', 'uFromEyes', 'uToEyes', 'uFromLash', 'uToLash'];
+    const names = ['uFrom', 'uTo', 'uFromSize', 'uToSize', 'uRes', 'uProgress', 'uTime', 'uSeed', 'uFit', 'uFromZoom', 'uToZoom', 'uFromPan', 'uToPan', 'uHasFrom', 'uFromMips', 'uToMips', 'uIntensity', 'uMbSamples', 'uShutter', 'uFromDepth', 'uToDepth', 'uFromPlate', 'uToPlate', 'uFromPar', 'uToPar', 'uFromPar2', 'uToPar2'];
     const loc: Record<string, WebGLUniformLocation | null> = {};
     for (const n of names) loc[n] = gl.getUniformLocation(prog, n);
     p = { prog, loc };
@@ -500,10 +493,9 @@ export class Engine {
   setSettings(s: {
     fit?: Fit; kenBurns?: boolean; intensity?: number; parallax?: boolean; parallaxStrength?: number; parallaxMouse?: boolean;
     parallaxSpeed?: number; parallaxStyle?: ParStyle; parallaxDolly?: number; parallaxFocus?: number; parallaxBlur?: number;
-    parallaxPreset?: ParPreset; parallaxMotion?: ParMotion; parallaxBlink?: boolean;
+    parallaxPreset?: ParPreset; parallaxMotion?: ParMotion;
   }) {
     if (s.parallaxMotion && (s.parallaxMotion === 'auto' || s.parallaxMotion in PATHS)) this.parMotion = s.parallaxMotion;
-    if (typeof s.parallaxBlink === 'boolean') this.parBlink = s.parallaxBlink;
     if (s.parallaxPreset && ['auto', 'anime', 'landscape', 'real', 'custom'].includes(s.parallaxPreset)) this.parPreset = s.parallaxPreset;
     const num = (v: unknown, lo: number, hi: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : null);
     this.parSpeed = num(s.parallaxSpeed, 0.1, 4) ?? this.parSpeed;
@@ -528,11 +520,11 @@ export class Engine {
   }
 
   /** Depth map that arrived after the picture (fades the parallax in). */
-  async setDepth(msg: { url: string; depthUrl: string; plateUrl?: string; lidsUrl?: string | null; analysis?: ParAnalysis | null }) {
+  async setDepth(msg: { url: string; depthUrl: string; plateUrl?: string; analysis?: ParAnalysis | null }) {
     const m = this.to && this.to.url === msg.url ? this.to : null;
     if (!m) return;
     m.analysis = msg.analysis || null;
-    try { await m.loadDepth(msg.depthUrl, msg.plateUrl, true, msg.lidsUrl); } catch (err: any) { this.onError?.(`Profundidade: ${err.message || err}`); }
+    try { await m.loadDepth(msg.depthUrl, msg.plateUrl, true); } catch (err: any) { this.onError?.(`Profundidade: ${err.message || err}`); }
     this.kick();
   }
 
@@ -556,7 +548,7 @@ export class Engine {
       // Mipmaps always: the blur transitions sample lower mip levels.
       await media.load(msg, this.canvas.width, this.canvas.height, true);
       // Depth that is ready up front comes in without a fade (the picture arrives in 3D).
-      if (msg.depthUrl) await media.loadDepth(msg.depthUrl, msg.plateUrl, false, msg.lidsUrl).catch(() => {});
+      if (msg.depthUrl) await media.loadDepth(msg.depthUrl, msg.plateUrl, false).catch(() => {});
       media.analysis = msg.analysis || null;
       media.parOff = !!msg.parOff;
     } catch (err: any) {
@@ -596,9 +588,11 @@ export class Engine {
   /** When the last frame was drawn (the idle animations are capped at ~60 fps). */
   private lastDrawn = 0;
   private capTimer: any = 0;
-  /** Minimum time between frames during transitions too (0 = the monitor's full rate). The small
-   *  preview in the app sets ~60 fps: drawing it at 300 Hz kept the GPU at 80%. */
-  maxFrameMs = 0;
+  /** Minimum time between frames during transitions (~120 fps). At the monitor's full rate
+   *  (300 Hz on some screens) every change kept the GPU driver busy at 1+ CPU core for seconds,
+   *  with 8 motion-blur samples per pixel; past ~120 fps the movement looks the same.
+   *  The small preview in the app sets ~60 fps. */
+  maxFrameMs = 1000 / 120 - 1;
 
   kick() {
     if (!this.raf) this.raf = requestAnimationFrame((t) => this.frame(t));
@@ -645,69 +639,6 @@ export class Engine {
     return { style, focus: r.focus, blur, speed: r.speed, amp, dolly: amp * r.dolly };
   }
 
-  /**
-   * Blinks of one picture: each face blinks on its own clock (every 2.5–7 s);
-   * mostly a single blink, sometimes a double one, rarely a wink with one eye.
-   * A blink = close in 90 ms, stay shut 50 ms, reopen in 160 ms.
-   */
-  private blinkOn(m: Media | null | undefined): m is Media {
-    const a = m && m.analysis;
-    return !!(a && a.eyes && a.eyes.length && m!.lidsTex && this.parBlink && !this.paused &&
-      (this.parPreset === 'auto' ? a.kind === 'anime' : this.parPreset !== 'landscape'));
-  }
-
-  /** Milliseconds until a blink needs frames (0 = blinking now, Infinity = never). */
-  private blinkWake(m: Media | null | undefined, now: number): number {
-    if (!this.blinkOn(m)) return Infinity;
-    let w = Infinity;
-    for (const b of m.blinks) {
-      if (now - b.start < 720) return 0; // a blink (or a double one) in progress
-      w = Math.min(w, Math.max(0, b.next - now));
-    }
-    return m.blinks.length ? w : 0;
-  }
-
-  private blinkAmounts(m: Media, now: number): number[] {
-    const a = m.analysis;
-    const eyes = (a && a.eyes) || [];
-    if (!this.blinkOn(m)) return [];
-    const faces = Math.max(...eyes.map((e) => e.face)) + 1;
-    while (m.blinks.length < faces) m.blinks.push({ next: now + 1500 + Math.random() * 4000, start: -1e9, kind: 'single', eye: 0 });
-    // Close fast (75 ms, easing out), stay shut 80 ms, reopen slower (150 ms).
-    const curve = (t: number) => (t < 0 || t > 305 ? 0 : t < 75 ? 1 - (1 - t / 75) ** 2 : t < 155 ? 1 : 1 - ((t - 155) / 150) ** 0.8);
-    const out: number[] = [];
-    for (const [fi, b] of m.blinks.entries()) {
-      if (now >= b.next) {
-        const r = Math.random();
-        b.kind = r < 0.06 ? 'wink' : r < 0.2 ? 'double' : 'single';
-        b.eye = Math.random() < 0.5 ? 0 : 1;
-        b.start = now;
-        b.next = now + 2500 + Math.random() * 4500 + (b.kind === 'double' ? 400 : 0);
-      }
-      const t = now - b.start;
-      const v = Math.max(curve(t), b.kind === 'double' ? curve(t - 380) : 0);
-      const faceEyes = eyes.map((e, i) => ({ e, i })).filter((x) => x.e.face === fi).sort((p, q) => p.e.cx - q.e.cx);
-      faceEyes.forEach((x, k) => { out[x.i] = b.kind === 'wink' && k !== b.eye ? 0 : v; });
-    }
-    return eyes.map((_, i) => out[i] || 0);
-  }
-
-  private blinkUniforms(L: Record<string, WebGLUniformLocation | null>, m: Media, now: number, which: 'From' | 'To', unit: number) {
-    const gl = this.gl;
-    const amts = this.blinkAmounts(m, now);
-    const eyes = ((m.analysis && m.analysis.eyes) || []).slice(0, 6);
-    const n = amts.length ? eyes.length : 0;
-    const boxes = new Float32Array(24); const ks = new Float32Array(6); const lash = new Float32Array(24);
-    eyes.forEach((e, i) => { boxes.set([e.cx, e.cy, e.hw, e.hh], i * 4); ks[i] = amts[i] || 0; lash.set([e.lash[0], e.lash[1], e.ang, 0], i * 4); });
-    gl.uniform4fv(L[`u${which}Lash`], lash);
-    gl.uniform4fv(L[`u${which}Eye[0]`] ?? L[`u${which}Eye`], boxes);
-    gl.uniform1fv(L[`u${which}Blink[0]`] ?? L[`u${which}Blink`], ks);
-    gl.uniform1i(L[`u${which}Eyes`], n);
-    gl.activeTexture(gl.TEXTURE0 + unit);
-    gl.bindTexture(gl.TEXTURE_2D, m.lidsTex || this.blackTex);
-    gl.uniform1i(L[`u${which}Lids`], unit);
-  }
-
   private parCamera(m: Media, now: number): [number, number, number, number] {
     if (!m.depthTex || m.parOff || this.parAmt < 0.001) return [0, 0, 0, 0];
     const fade = Math.min(1, (now - m.depthAt) / PAR_FADE_MS);
@@ -744,10 +675,11 @@ export class Engine {
     this.raf = 0;
     if (!this.to) return;
     const transitioning = this.transition !== 'idle';
-    // The slow camera loop, Ken Burns and blinks run at most ~60 frames a second: on a 300 Hz
+    // The slow camera loop and Ken Burns run at most ~60 frames a second: on a 300 Hz
     // monitor drawing every refresh kept the GPU busy for nothing (the movement looks the same).
-    // Transitions are short and drawn at the monitor's full rate.
-    const minGap = transitioning ? this.maxFrameMs : IDLE_FRAME_MS;
+    // Transitions are capped at ~120 fps (maxFrameMs).
+    const par3d = this.parAmt > 0.001 && !!((this.to.depthTex && !this.to.parOff) || (this.from && this.from.depthTex && !this.from.parOff));
+    const minGap = transitioning ? this.maxFrameMs : par3d ? PAR_FRAME_MS : IDLE_FRAME_MS;
     if (minGap > 0 && this.firstFrameSent && !this.paused && now - this.lastDrawn < minGap) {
       // Sleep until the next frame is due instead of waking up on every refresh.
       clearTimeout(this.capTimer);
@@ -818,8 +750,6 @@ export class Engine {
     gl.uniform4f(L.uToPar, pt[0], pt[1], pt[2], pt[3]);
     gl.uniform2f(L.uFromPar2, sf.focus, sf.blur);
     gl.uniform2f(L.uToPar2, st.focus, st.blur);
-    this.blinkUniforms(L, fromM, now, 'From', 6);
-    this.blinkUniforms(L, this.to, now, 'To', 7);
     gl.activeTexture(gl.TEXTURE4);
     gl.bindTexture(gl.TEXTURE_2D, fromM.plateTex || this.blackTex);
     gl.uniform1i(L.uFromPlate, 4);
@@ -849,14 +779,6 @@ export class Engine {
     const parActive = this.parAmt > 0.001 && !!((this.to.depthTex && !this.to.parOff) || (fromM.depthTex && !fromM.parOff));
     if (!this.paused && (this.transition !== 'idle' || this.kenBurns || animated || parActive || (this.parallax && this.parAmt < 1))) this.kick();
     else if (this.paused && this.transition !== 'idle') this.kick();
-    else {
-      // Still picture: sleep until the next blink instead of drawing every frame.
-      const wake = Math.min(this.blinkWake(this.to, now), this.from ? this.blinkWake(this.from, now) : Infinity);
-      if (wake === 0) this.kick();
-      else if (Number.isFinite(wake)) {
-        clearTimeout(this.blinkTimer);
-        this.blinkTimer = setTimeout(() => { this.blinkTimer = 0; this.kick(); }, Math.max(16, wake - 20));
-      }
-    }
+    // Still picture: nothing is drawn until something changes.
   }
 }
